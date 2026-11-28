@@ -1,0 +1,6 @@
+Source of truth: user-provided GitHub ZIP, Reedmuhn-bot-main(1).zip
+Git commit recorded in the archive: 1ab961835ee6b6d6cc9e44d1ced33cf0eb1a5d87
+Archive timestamp: 2026-11-22 21:49 UTC
+Changes in this copy: four dashboard presentations, consistent automatic log-channel prefix,
+legacy channel normalization, tests, and a test-gated Docker publish workflow.
+No application secrets or data/ database files are included.

@@ -37,21 +37,21 @@ CATEGORY_CHOICES = [
 
 # Channel name used for each category's "Automatic - create/reuse" option
 # (both the WebUI's Automatic dropdown choice and /logging setup) - named
-# after what actually gets logged there ("member-logs", not a generic
+# after what actually gets logged there ("🔒┊member-logs", not a generic
 # shared "bot-logs") so a server with several categories set to Automatic
 # ends up with clearly-labelled channels instead of everything piling into
 # one. An existing channel with the matching name is reused (same
 # find-by-name-first approach as /muterole's auto-created "Muted" role) so
 # clicking Automatic twice for the same category doesn't spawn a duplicate.
 CATEGORY_LOG_CHANNEL_NAMES = {
-    "messages": "message-logs",
-    "members": "member-logs",
-    "moderation": "moderation-logs",
-    "server": "server-logs",
-    "voice": "voice-logs",
-    "automod": "automod-logs",
-    "tickets": "ticket-logs",
-    "reports": "report-logs",
+    "messages": "🔒┊message-logs",
+    "members": "🔒┊member-logs",
+    "moderation": "🔒┊moderation-logs",
+    "server": "🔒┊server-logs",
+    "voice": "🔒┊voice-logs",
+    "automod": "🔒┊automod-logs",
+    "tickets": "🔒┊ticket-logs",
+    "reports": "🔒┊report-logs",
 }
 
 # How recent an audit log entry has to be to count as "this is what caused
@@ -88,32 +88,78 @@ class LoggingCog(commands.Cog, name="Logging"):
     # Discord. Same queue/claim/complete shape as the muted-role sync in
     # cogs/dashboardmoderation.py.
 
-    async def get_or_create_log_channel(self, guild: discord.Guild, category: str) -> discord.TextChannel | None:
-        """Return the private text channel for this category's auto-created
-        logs (e.g. "member-logs" for the members category), creating it if
-        needed. An existing channel with the matching name is reused so
-        clicking Automatic again for the same category doesn't spawn a
-        duplicate - the same way /muterole reuses an existing "Muted"-named
-        role instead of making a second one."""
-        channel_name = CATEGORY_LOG_CHANNEL_NAMES.get(category, f"{category}-logs")
-        existing = discord.utils.find(lambda c: isinstance(c, discord.TextChannel) and c.name == channel_name, guild.channels)
-        if existing is not None:
-            return existing
+    async def _normalize_legacy_log_channel(
+        self, channel: discord.TextChannel, category: str
+    ) -> discord.TextChannel:
+        """Rename an older auto-created channel when it has the old bare name.
 
-        overwrites = {
-            guild.default_role: discord.PermissionOverwrite(view_channel=False),
-        }
-        if guild.me is not None:
-            overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True)
+        Custom channel names are deliberately left alone. If Discord denies the
+        rename, the existing channel is still returned and remains configured.
+        """
+        channel_name = CATEGORY_LOG_CHANNEL_NAMES.get(category, f"🔒┊{category}-logs")
+        legacy_name = channel_name.removeprefix("🔒┊")
+        if channel.name != legacy_name:
+            return channel
+        try:
+            await channel.edit(
+                name=channel_name,
+                reason="Standardize private Reedmuhn log channel name",
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+        return channel
+
+    async def get_or_create_log_channel(
+        self,
+        guild: discord.Guild,
+        category: str,
+        *,
+        parent_category: discord.CategoryChannel = None,
+        overwrites: dict = None,
+        reason: str = "Auto-created by WebUI logging setup",
+        force_create: bool = False,
+    ) -> discord.TextChannel | None:
+        """Return the standardized private destination for one log category.
+
+        Existing prefixed channels are reused first. Older bare-name automatic
+        channels are renamed when possible and reused even when Discord denies
+        the rename, avoiding duplicate destinations during upgrades. The
+        slash-command overwrite option can explicitly request a fresh channel.
+        """
+        channel_name = CATEGORY_LOG_CHANNEL_NAMES.get(category, f"🔒┊{category}-logs")
+        if not force_create:
+            existing = discord.utils.find(
+                lambda c: isinstance(c, discord.TextChannel) and c.name == channel_name,
+                guild.channels,
+            )
+            if existing is not None:
+                return existing
+
+            legacy_name = channel_name.removeprefix("🔒┊")
+            legacy = discord.utils.find(
+                lambda c: isinstance(c, discord.TextChannel) and c.name == legacy_name,
+                guild.channels,
+            )
+            if legacy is not None:
+                return await self._normalize_legacy_log_channel(legacy, category)
+
+        channel_overwrites = overwrites
+        if channel_overwrites is None:
+            channel_overwrites = {
+                guild.default_role: discord.PermissionOverwrite(view_channel=False),
+            }
+            if guild.me is not None:
+                channel_overwrites[guild.me] = discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True, embed_links=True
+                )
         try:
             return await guild.create_text_channel(
                 channel_name,
-                overwrites=overwrites,
-                reason="Auto-created by WebUI logging setup",
+                category=parent_category,
+                overwrites=channel_overwrites,
+                reason=reason,
             )
-        except discord.Forbidden:
-            return None
-        except discord.HTTPException:
+        except (discord.Forbidden, discord.HTTPException):
             return None
 
     @tasks.loop(seconds=2)
@@ -228,11 +274,11 @@ class LoggingCog(commands.Cog, name="Logging"):
         under: discord.CategoryChannel = None,
         overwrite: bool = False,
     ):
-        """One-shot setup for people who don't want to hand-create seven
-        channels and run /logging channel seven times: creates a private
-        #<category>-logs channel for anything not already configured (or
-        whose configured channel got deleted), and points that category at
-        it automatically."""
+        """One-shot setup for people who don't want to hand-create the
+        private 🔒┊<category>-logs channels and run /logging channel repeatedly.
+        Existing bare-name automatic channels are renamed and reused where
+        possible; custom configured channels are left alone unless overwrite
+        is explicitly requested."""
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
@@ -263,19 +309,28 @@ class LoggingCog(commands.Cog, name="Logging"):
         for choice in CATEGORY_CHOICES:
             key = choice.value
             current_id = existing.get(key)
-            if current_id and guild.get_channel(current_id) is not None and not overwrite:
+            current = guild.get_channel(current_id) if current_id else None
+            if current is not None and not overwrite:
+                if isinstance(current, discord.TextChannel):
+                    expected_name = CATEGORY_LOG_CHANNEL_NAMES.get(key, f"🔒┊{key}-logs")
+                    legacy_name = expected_name.removeprefix("🔒┊")
+                    if current.name == legacy_name:
+                        normalized = await self.get_or_create_log_channel(guild, key)
+                        if normalized is not None:
+                            self.bot.db.set_log_channel(guild.id, key, normalized.id)
                 skipped.append(choice.name)
                 continue
-            try:
-                channel = await guild.create_text_channel(
-                    name=CATEGORY_LOG_CHANNEL_NAMES.get(key, f"{key}-logs"), category=under, overwrites=overwrites,
-                    reason=f"Automatic log channel setup by {interaction.user} (/logging setup)",
-                )
-            except discord.Forbidden:
-                failed.append(f"{choice.name} - missing permission")
-                continue
-            except discord.HTTPException as exc:
-                failed.append(f"{choice.name} - {exc}")
+
+            channel = await self.get_or_create_log_channel(
+                guild,
+                key,
+                parent_category=under,
+                overwrites=overwrites,
+                reason=f"Automatic log channel setup by {interaction.user} (/logging setup)",
+                force_create=overwrite,
+            )
+            if channel is None:
+                failed.append(f"{choice.name} - couldn't find or create the channel (check Manage Channels)")
                 continue
             self.bot.db.set_log_channel(guild.id, key, channel.id)
             created.append(f"**{choice.name}** → {channel.mention}")
