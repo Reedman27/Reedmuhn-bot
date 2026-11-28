@@ -3,11 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark light">
     <title>{% block title %}Reedmuhn Bot{% endblock %}</title>
     <script src="/static/layout-init.js"></script>
+    <script src="/static/dashboard-layout-init.js"></script>
     <script src="/static/theme.js"></script>
     <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/dashboard-layouts.css">
     <script defer src="/static/sidebar.js"></script>
+    <script defer src="/static/dashboard-layouts.js"></script>
     <script defer src="/static/confirm.js"></script>
     <script defer src="/static/pct-bars.js"></script>
 </head>
@@ -23,16 +27,27 @@
     ] %}
 
     <div class="shell">
-        <aside class="sidebar">
+        <aside class="sidebar" id="app-sidebar">
+            <div class="layout-brand" aria-label="Reedmuhn">
+                <span class="layout-brand-mark" aria-hidden="true">R</span>
+                <span class="layout-brand-copy"><strong>REEDMUHN</strong><small>DISCORD CONTROL</small></span>
+            </div>
             {% if guild_id %}
             <nav class="sidebar-nav" id="sidebar-nav">
                 {% set level = request.state.guild_level|default('full') %}
                 {% for gid, glabel, all_items in nav_groups %}
                 {% set items = all_items|nav_visible(level) %}
                 {% if items %}
-                <section class="nav-group" data-group="{{ gid }}"><button class="nav-group-title" type="button" aria-expanded="true">{{ glabel }} <span>⌄</span></button><div class="nav-group-items">
-                    {% for slug, aid, icon, label in items %}{% if slug != 'access' or request.state.can_grant_access|default(true) %}<a class="nav-link {{ 'active' if active == aid else '' }}" href="/guild/{{ guild_id }}{{ '/' + slug if slug else '' }}">{{ icon }} {{ label }}</a>{% endif %}{% endfor %}
-                </div></section>
+                <section class="nav-group" data-group="{{ gid }}">
+                    <button class="nav-group-title" type="button" aria-expanded="true" aria-controls="nav-{{ gid }}">{{ glabel }} <span>⌄</span></button>
+                    <div class="nav-group-items" id="nav-{{ gid }}">
+                        {% for slug, aid, icon, label in items %}
+                        {% if slug != 'access' or request.state.can_grant_access|default(true) %}
+                        <a class="nav-link {{ 'active' if active == aid else '' }}" href="/guild/{{ guild_id }}{{ '/' + slug if slug else '' }}" {% if active == aid %}aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">{{ icon }}</span> <span class="nav-text">{{ label }}</span></a>
+                        {% endif %}
+                        {% endfor %}
+                    </div>
+                </section>
                 {% endif %}
                 {% endfor %}
             </nav>
@@ -45,14 +60,49 @@
         </aside>
 
         <header class="topnav-bar">
-            <div class="topnav-brand">🤖 Reedmuhn Bot</div>
+            <div class="topnav-brand"><span class="brand-bot-emoji" aria-hidden="true">🤖</span><span class="layout-brand-mark" aria-hidden="true">R</span><span>Reedmuhn Bot</span></div>
             {% if guild_id %}<div class="server-name" title="{{ guild_name }}">{{ guild_name }}{% if request.state.guild_level|default('full') == 'staff' %} <span class="muted">· staff view</span>{% endif %}</div>{% endif %}
+            <div class="dashboard-layout-picker">
+                <label for="dashboard-layout-select">Style</label>
+                <select id="dashboard-layout-select" aria-label="Choose dashboard style">
+                    <option value="original">Original</option>
+                    <option value="wii">Wii</option>
+                    <option value="ps3">PS3</option>
+                </select>
+            </div>
         </header>
 
-        <main>
-        {% if request.query_params.get('error') == 'staff_only' %}<section class="card"><p>That page is for full-access users. Your staff access covers moderation, reports, tickets, modmail, suggestions and search.</p></section>{% endif %}
-        {% block content %}{% endblock %}
-        </main>
+        <div class="workspace" id="dashboard-workspace">
+            <section class="wii-navigation" id="wii-navigation" aria-label="Pages" hidden>
+                <div class="wii-stage">
+                    <button class="wii-arrow wii-arrow-prev" id="wii-page-previous" type="button" aria-label="Previous group"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+                    <div class="wii-page">
+                        <p class="wii-group-name" id="wii-group-name"></p>
+                        <div class="wii-channel-grid" id="wii-channel-grid"></div>
+                    </div>
+                    <button class="wii-arrow wii-arrow-next" id="wii-page-next" type="button" aria-label="Next group"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+                </div>
+                <div class="wii-dots" id="wii-dots"></div>
+            </section>
+
+            <section class="ps3-navigation" id="ps3-navigation" aria-label="Categories" hidden>
+                <time class="ps3-clock" id="ps3-clock"></time>
+                <nav class="ps3-category-bar" id="ps3-category-bar" aria-label="Categories"></nav>
+            </section>
+
+            <div class="workspace-body" id="workspace-body">
+                <nav class="ps3-options" id="ps3-options" aria-label="Selected XMB category" hidden></nav>
+                <main>
+                    {% if request.query_params.get('error') == 'staff_only' %}<section class="card"><p>That page is for full-access users. Your staff access covers moderation, reports, tickets, modmail, suggestions and search.</p></section>{% endif %}
+                    {% block content %}{% endblock %}
+                </main>
+            </div>
+        </div>
     </div>
+    <footer class="wii-bar" id="wii-bar" hidden>
+        <a class="wii-bar-button" href="{{ '/guild/' ~ guild_id if guild_id else '/' }}">Home</a>
+        <div class="wii-bar-time"><time id="wii-clock"></time><span id="wii-date"></span></div>
+        <a class="wii-bar-button" href="/dashboard-settings">Settings</a>
+    </footer>
 </body>
 </html>

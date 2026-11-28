@@ -1190,18 +1190,18 @@ LOG_CATEGORIES = [
 ]
 
 # Channel name each category's "Automatic" option creates/reuses - kept in
-# sync with cogs/logging_cog.py's CATEGORY_LOG_CHANNEL_NAMES (that file is
+# sync with cogs/moderation/logging_cog.py's CATEGORY_LOG_CHANNEL_NAMES (that file is
 # the bot process, which the webui container has no import path to since
 # they only share the SQLite db, not Python modules).
 LOG_CATEGORY_CHANNEL_NAMES = {
-    "messages": "message-logs",
-    "members": "member-logs",
-    "moderation": "moderation-logs",
-    "automod": "automod-logs",
-    "tickets": "ticket-logs",
-    "reports": "report-logs",
-    "server": "server-logs",
-    "voice": "voice-logs",
+    "messages": "🔒┊message-logs",
+    "members": "🔒┊member-logs",
+    "moderation": "🔒┊moderation-logs",
+    "automod": "🔒┊automod-logs",
+    "tickets": "🔒┊ticket-logs",
+    "reports": "🔒┊report-logs",
+    "server": "🔒┊server-logs",
+    "voice": "🔒┊voice-logs",
 }
 
 

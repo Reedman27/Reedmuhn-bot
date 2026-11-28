@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-11-28
+
+- **Selectable dashboard styles.** The production Reedmuhn layout stays the
+  default. A Wii style (channel menu, bottom bar with a clock) and a PS3 style
+  (XMB category row, slow wave background) are per-browser alternatives. They
+  share the same templates, routes, authorization checks and backend; the choice
+  is not stored in the server database.
+- **Consistent private log-channel names.** All automatic logging destinations
+  use the `🔒┊` prefix. Automatic setup reuses and renames older unprefixed
+  Reedmuhn log channels when Discord permits it, and reuses the existing legacy
+  channel rather than creating a duplicate if renaming is denied.
+- **Docker publishing is gated by tests.** Bot tests, WebUI tests, Python
+  compilation, and dashboard JavaScript syntax checks run before either image
+  is built and pushed.
+
 Security fixes have their own history in `.github/SECURITY.md`. This file is
 everything else: features, behavior changes, reorganizations.
 

@@ -1,0 +1,214 @@
+/* Dashboard styles. "original" is the untouched production stylesheet; the two
+   console styles below only apply when the browser has chosen them. */
+
+.workspace { grid-area: main; min-width: 0; }
+.workspace-body { min-width: 0; }
+.workspace-body > main { grid-area: auto; }
+.layout-brand, .layout-brand-mark { display: none; }
+.dashboard-layout-picker { display: flex; align-items: center; gap: .45rem; margin-left: auto; }
+.dashboard-layout-picker label { display: inline; margin: 0; color: var(--muted); font-size: .78rem; }
+.dashboard-layout-picker select { width: auto; min-width: 110px; margin: 0; padding: .34rem .55rem; border-radius: 7px; font-size: .8rem; }
+.wii-navigation, .ps3-navigation, .ps3-options, .wii-bar { display: none; }
+.wii-navigation[hidden], .ps3-navigation[hidden], .ps3-options[hidden], .wii-bar[hidden] { display: none !important; }
+.topnav-brand { display: inline-flex; align-items: center; gap: .55rem; }
+
+/* =========================================================================
+   Wii: pale grey menu, white channel cells, blue pointer highlight, and the
+   bottom bar with a real clock. Rounded system type, no gradients on tiles.
+   ========================================================================= */
+html[data-dashboard-layout="wii"] {
+    color-scheme: light;
+    --bg: #e9ecee;
+    --card: #ffffff;
+    --sidebar: #ffffff;
+    --text: #3c4650;
+    --muted: #6d7882;
+    --accent: #1f9bd6;
+    --accent-dim: #dbeaf3;
+    --accent-contrast: #ffffff;
+    --danger: #c9473d;
+    --border: #cdd3d8;
+    --shadow: none;
+    --wii-blue: #2ea8e2;
+}
+html[data-dashboard-layout="wii"] body.app {
+    background: radial-gradient(ellipse 90% 60% at 50% 0%, #f8f9fa, #e9ecee 70%);
+    color: var(--text);
+    font-family: ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "Nunito", "Segoe UI", system-ui, sans-serif;
+}
+html[data-dashboard-layout="wii"] .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "nav" "main"; }
+html[data-dashboard-layout="wii"] .sidebar { display: none; }
+html[data-dashboard-layout="wii"] .topnav-bar, html[data-dashboard-layout="ps3"] .topnav-bar { align-items: center; }
+html[data-dashboard-layout="wii"] .topnav-bar { background: transparent; border-bottom: 0; padding: .7rem 1.4rem; }
+html[data-dashboard-layout="wii"] .topnav-brand { color: var(--text); font-weight: 700; }
+html[data-dashboard-layout="wii"] .brand-bot-emoji { display: none; }
+html[data-dashboard-layout="wii"] .topnav-brand .layout-brand-mark {
+    display: inline-grid; place-items: center; width: 26px; height: 26px;
+    border: 2px solid var(--wii-blue); border-radius: 50%; color: var(--wii-blue); font-size: .8rem; font-weight: 800;
+}
+html[data-dashboard-layout="wii"] .server-name { color: var(--muted); }
+html[data-dashboard-layout="wii"] .workspace { width: min(1180px, 100%); margin: 0 auto; padding: .4rem clamp(12px, 3vw, 32px) 104px; }
+html[data-dashboard-layout="wii"] .workspace-body > main { max-width: 1060px; margin: 0 auto; padding: 1.6rem 0 1rem; }
+html[data-dashboard-layout="wii"] main > h1 { font-size: 1.7rem; font-weight: 700; letter-spacing: 0; }
+html[data-dashboard-layout="wii"] .card,
+html[data-dashboard-layout="wii"] .stat-card,
+html[data-dashboard-layout="wii"] .analytics-card {
+    background: #fff; border: 1px solid var(--border); border-radius: 10px; box-shadow: none;
+}
+html[data-dashboard-layout="wii"] .button, html[data-dashboard-layout="wii"] button { border-radius: 999px; }
+html[data-dashboard-layout="wii"] .button, html[data-dashboard-layout="wii"] button:not(.wii-arrow):not(.wii-dot) { background: var(--wii-blue); color: #fff; }
+html[data-dashboard-layout="wii"] button.secondary, html[data-dashboard-layout="wii"] button.link-btn { background: #fff; color: var(--text); border: 1px solid var(--border); }
+html[data-dashboard-layout="wii"] button.danger { background: var(--danger); color: #fff; }
+
+html[data-dashboard-layout="wii"] .wii-navigation { display: block; }
+.wii-stage { display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; align-items: center; gap: 10px; }
+.wii-group-name { margin: 0 0 .6rem .2rem; color: var(--muted); font-size: .9rem; }
+.wii-channel-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.wii-channel {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .55rem;
+    aspect-ratio: 16 / 10; padding: .6rem;
+    background: #fff; border: 1px solid #c5ccd2; border-radius: 12px;
+    color: #46515b; text-align: center; text-decoration: none;
+    box-shadow: inset 0 -3px 0 #eef1f3;
+}
+.wii-channel-mark { color: var(--tone, #2ea8e2); font-size: 2.3rem; font-weight: 800; line-height: 1; }
+.wii-channel-label { font-size: .95rem; font-weight: 700; line-height: 1.2; }
+.wii-channel[data-group="insights"] { --tone: #dd8a2d; }
+.wii-channel[data-group="moderation"] { --tone: #c4503f; }
+.wii-channel[data-group="community"] { --tone: #38a56b; }
+.wii-channel[data-group="fun"] { --tone: #8a6fcf; }
+.wii-channel[data-group="tools"] { --tone: #61798a; }
+.wii-channel[data-group="integrations"] { --tone: #cf9f1c; }
+.wii-channel:hover, .wii-channel:focus-visible {
+    border-color: var(--wii-blue); outline: 0;
+    box-shadow: 0 0 0 3px rgba(46, 168, 226, .38), inset 0 -3px 0 #eef1f3;
+}
+.wii-channel[aria-current="page"] { border: 2px solid var(--wii-blue); }
+.wii-arrow {
+    display: grid; place-items: center; width: 48px; height: 48px; padding: 0;
+    background: #fff; border: 1px solid #c5ccd2; border-radius: 50%; color: var(--wii-blue); cursor: pointer;
+    box-shadow: inset 0 -3px 0 #eef1f3;
+}
+.wii-arrow svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.wii-arrow:hover, .wii-arrow:focus-visible { border-color: var(--wii-blue); outline: 0; box-shadow: 0 0 0 3px rgba(46, 168, 226, .38); }
+.wii-dots { display: flex; justify-content: center; gap: 9px; margin-top: 1rem; }
+.wii-dot { width: 10px; height: 10px; padding: 0; border: 1px solid #aab2b9; border-radius: 50%; background: #fff; cursor: pointer; }
+.wii-dot[aria-current="true"] { background: var(--wii-blue); border-color: var(--wii-blue); }
+.wii-dot:focus-visible { outline: 2px solid var(--wii-blue); outline-offset: 2px; }
+
+html[data-dashboard-layout="wii"] .wii-bar {
+    position: fixed; right: 0; bottom: 0; left: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    padding: .55rem clamp(12px, 4vw, 40px);
+    background: #f6f7f8; border-top: 1px solid #cdd3d8;
+    box-shadow: 0 -6px 14px rgba(120, 130, 140, .12);
+}
+.wii-bar-button {
+    display: grid; place-items: center; min-width: 84px; height: 44px; padding: 0 1.1rem;
+    background: #fff; border: 2px solid #bfd9e8; border-radius: 999px;
+    color: #3c4650; font-weight: 700; text-decoration: none;
+}
+.wii-bar-button:hover, .wii-bar-button:focus-visible { border-color: var(--wii-blue); outline: 0; }
+.wii-bar-time { display: flex; flex-direction: column; align-items: center; line-height: 1.15; color: #3c4650; }
+.wii-bar-time time { font-size: 1.35rem; font-weight: 700; }
+.wii-bar-time span { color: #6d7882; font-size: .8rem; }
+
+/* =========================================================================
+   PS3: the XMB. Deep blue field with slow silk waves, a thin horizontal
+   category row, and a plain text list. No boxes around navigation.
+   ========================================================================= */
+html[data-dashboard-layout="ps3"] {
+    color-scheme: dark;
+    --bg: #0a1230;
+    --card: rgba(9, 18, 52, .66);
+    --sidebar: #0a1230;
+    --text: #eef2ff;
+    --muted: #9fb0de;
+    --accent: #ffffff;
+    --accent-dim: rgba(255, 255, 255, .14);
+    --accent-contrast: #0a1230;
+    --danger: #ff8a96;
+    --border: rgba(190, 205, 255, .2);
+    --shadow: none;
+}
+html[data-dashboard-layout="ps3"] body.app {
+    background: linear-gradient(180deg, #060b22 0%, #0d1d57 46%, #2145a8 100%) fixed;
+    color: var(--text);
+    font-family: "Helvetica Neue", "Segoe UI", "Myriad Pro", system-ui, sans-serif;
+    font-weight: 300;
+}
+html[data-dashboard-layout="ps3"] body.app::before,
+html[data-dashboard-layout="ps3"] body.app::after {
+    content: ""; position: fixed; right: 0; bottom: 0; left: 0; z-index: 0; height: 56vh; pointer-events: none;
+    background-repeat: repeat-x; background-size: 1800px 420px; background-position: 0 100%;
+    animation: ps3-drift 150s linear infinite;
+}
+html[data-dashboard-layout="ps3"] body.app::before { background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1800 420%22 width=%221800%22 height=%22420%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23fff%22 stop-opacity=%22.55%22/%3E%3Cstop offset=%221%22 stop-color=%22%23fff%22 stop-opacity=%220%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d=%22M0.0 200.0 L15.0 206.0 L30.0 211.9 L45.0 217.5 L60.0 222.7 L75.0 227.3 L90.0 231.3 L105.0 234.6 L120.0 237.1 L135.0 238.8 L150.0 239.8 L165.0 239.9 L180.0 239.3 L195.0 238.1 L210.0 236.3 L225.0 234.0 L240.0 231.3 L255.0 228.4 L270.0 225.3 L285.0 222.2 L300.0 219.1 L315.0 216.2 L330.0 213.4 L345.0 210.9 L360.0 208.7 L375.0 206.7 L390.0 205.0 L405.0 203.5 L420.0 202.2 L435.0 201.1 L450.0 200.0 L465.0 198.9 L480.0 197.8 L495.0 196.5 L510.0 195.0 L525.0 193.3 L540.0 191.3 L555.0 189.1 L570.0 186.6 L585.0 183.8 L600.0 180.9 L615.0 177.8 L630.0 174.7 L645.0 171.6 L660.0 168.7 L675.0 166.0 L690.0 163.7 L705.0 161.9 L720.0 160.7 L735.0 160.1 L750.0 160.2 L765.0 161.2 L780.0 162.9 L795.0 165.4 L810.0 168.7 L825.0 172.7 L840.0 177.3 L855.0 182.5 L870.0 188.1 L885.0 194.0 L900.0 200.0 L915.0 206.0 L930.0 211.9 L945.0 217.5 L960.0 222.7 L975.0 227.3 L990.0 231.3 L1005.0 234.6 L1020.0 237.1 L1035.0 238.8 L1050.0 239.8 L1065.0 239.9 L1080.0 239.3 L1095.0 238.1 L1110.0 236.3 L1125.0 234.0 L1140.0 231.3 L1155.0 228.4 L1170.0 225.3 L1185.0 222.2 L1200.0 219.1 L1215.0 216.2 L1230.0 213.4 L1245.0 210.9 L1260.0 208.7 L1275.0 206.7 L1290.0 205.0 L1305.0 203.5 L1320.0 202.2 L1335.0 201.1 L1350.0 200.0 L1365.0 198.9 L1380.0 197.8 L1395.0 196.5 L1410.0 195.0 L1425.0 193.3 L1440.0 191.3 L1455.0 189.1 L1470.0 186.6 L1485.0 183.8 L1500.0 180.9 L1515.0 177.8 L1530.0 174.7 L1545.0 171.6 L1560.0 168.7 L1575.0 166.0 L1590.0 163.7 L1605.0 161.9 L1620.0 160.7 L1635.0 160.1 L1650.0 160.2 L1665.0 161.2 L1680.0 162.9 L1695.0 165.4 L1710.0 168.7 L1725.0 172.7 L1740.0 177.3 L1755.0 182.5 L1770.0 188.1 L1785.0 194.0 L1800.0 200.0 L1800 420 L0 420Z%22 fill=%22url(%23g)%22 fill-opacity=%220.1%22/%3E%3Cpath d=%22M0.0 200.0 L15.0 206.0 L30.0 211.9 L45.0 217.5 L60.0 222.7 L75.0 227.3 L90.0 231.3 L105.0 234.6 L120.0 237.1 L135.0 238.8 L150.0 239.8 L165.0 239.9 L180.0 239.3 L195.0 238.1 L210.0 236.3 L225.0 234.0 L240.0 231.3 L255.0 228.4 L270.0 225.3 L285.0 222.2 L300.0 219.1 L315.0 216.2 L330.0 213.4 L345.0 210.9 L360.0 208.7 L375.0 206.7 L390.0 205.0 L405.0 203.5 L420.0 202.2 L435.0 201.1 L450.0 200.0 L465.0 198.9 L480.0 197.8 L495.0 196.5 L510.0 195.0 L525.0 193.3 L540.0 191.3 L555.0 189.1 L570.0 186.6 L585.0 183.8 L600.0 180.9 L615.0 177.8 L630.0 174.7 L645.0 171.6 L660.0 168.7 L675.0 166.0 L690.0 163.7 L705.0 161.9 L720.0 160.7 L735.0 160.1 L750.0 160.2 L765.0 161.2 L780.0 162.9 L795.0 165.4 L810.0 168.7 L825.0 172.7 L840.0 177.3 L855.0 182.5 L870.0 188.1 L885.0 194.0 L900.0 200.0 L915.0 206.0 L930.0 211.9 L945.0 217.5 L960.0 222.7 L975.0 227.3 L990.0 231.3 L1005.0 234.6 L1020.0 237.1 L1035.0 238.8 L1050.0 239.8 L1065.0 239.9 L1080.0 239.3 L1095.0 238.1 L1110.0 236.3 L1125.0 234.0 L1140.0 231.3 L1155.0 228.4 L1170.0 225.3 L1185.0 222.2 L1200.0 219.1 L1215.0 216.2 L1230.0 213.4 L1245.0 210.9 L1260.0 208.7 L1275.0 206.7 L1290.0 205.0 L1305.0 203.5 L1320.0 202.2 L1335.0 201.1 L1350.0 200.0 L1365.0 198.9 L1380.0 197.8 L1395.0 196.5 L1410.0 195.0 L1425.0 193.3 L1440.0 191.3 L1455.0 189.1 L1470.0 186.6 L1485.0 183.8 L1500.0 180.9 L1515.0 177.8 L1530.0 174.7 L1545.0 171.6 L1560.0 168.7 L1575.0 166.0 L1590.0 163.7 L1605.0 161.9 L1620.0 160.7 L1635.0 160.1 L1650.0 160.2 L1665.0 161.2 L1680.0 162.9 L1695.0 165.4 L1710.0 168.7 L1725.0 172.7 L1740.0 177.3 L1755.0 182.5 L1770.0 188.1 L1785.0 194.0 L1800.0 200.0%22 fill=%22none%22 stroke=%22%23fff%22 stroke-opacity=%220.22%22 stroke-width=%221.2%22/%3E%3Cpath d=%22M0.0 277.4 L15.0 274.5 L30.0 270.9 L45.0 266.9 L60.0 262.8 L75.0 258.8 L90.0 255.2 L105.0 252.0 L120.0 249.5 L135.0 247.4 L150.0 245.9 L165.0 244.7 L180.0 243.6 L195.0 242.7 L210.0 241.6 L225.0 240.2 L240.0 238.5 L255.0 236.5 L270.0 234.3 L285.0 231.8 L300.0 229.4 L315.0 227.3 L330.0 225.7 L345.0 224.8 L360.0 224.8 L375.0 225.9 L390.0 228.1 L405.0 231.5 L420.0 236.0 L435.0 241.3 L450.0 247.3 L465.0 253.5 L480.0 259.8 L495.0 265.7 L510.0 270.9 L525.0 275.1 L540.0 278.2 L555.0 279.9 L570.0 280.3 L585.0 279.4 L600.0 277.4 L615.0 274.5 L630.0 270.9 L645.0 266.9 L660.0 262.8 L675.0 258.8 L690.0 255.2 L705.0 252.0 L720.0 249.5 L735.0 247.4 L750.0 245.9 L765.0 244.7 L780.0 243.6 L795.0 242.7 L810.0 241.6 L825.0 240.2 L840.0 238.5 L855.0 236.5 L870.0 234.3 L885.0 231.8 L900.0 229.4 L915.0 227.3 L930.0 225.7 L945.0 224.8 L960.0 224.8 L975.0 225.9 L990.0 228.1 L1005.0 231.5 L1020.0 236.0 L1035.0 241.3 L1050.0 247.3 L1065.0 253.5 L1080.0 259.8 L1095.0 265.7 L1110.0 270.9 L1125.0 275.1 L1140.0 278.2 L1155.0 279.9 L1170.0 280.3 L1185.0 279.4 L1200.0 277.4 L1215.0 274.5 L1230.0 270.9 L1245.0 266.9 L1260.0 262.8 L1275.0 258.8 L1290.0 255.2 L1305.0 252.0 L1320.0 249.5 L1335.0 247.4 L1350.0 245.9 L1365.0 244.7 L1380.0 243.6 L1395.0 242.7 L1410.0 241.6 L1425.0 240.2 L1440.0 238.5 L1455.0 236.5 L1470.0 234.3 L1485.0 231.8 L1500.0 229.4 L1515.0 227.3 L1530.0 225.7 L1545.0 224.8 L1560.0 224.8 L1575.0 225.9 L1590.0 228.1 L1605.0 231.5 L1620.0 236.0 L1635.0 241.3 L1650.0 247.3 L1665.0 253.5 L1680.0 259.8 L1695.0 265.7 L1710.0 270.9 L1725.0 275.1 L1740.0 278.2 L1755.0 279.9 L1770.0 280.3 L1785.0 279.4 L1800.0 277.4 L1800 420 L0 420Z%22 fill=%22url(%23g)%22 fill-opacity=%220.07%22/%3E%3Cpath d=%22M0.0 277.4 L15.0 274.5 L30.0 270.9 L45.0 266.9 L60.0 262.8 L75.0 258.8 L90.0 255.2 L105.0 252.0 L120.0 249.5 L135.0 247.4 L150.0 245.9 L165.0 244.7 L180.0 243.6 L195.0 242.7 L210.0 241.6 L225.0 240.2 L240.0 238.5 L255.0 236.5 L270.0 234.3 L285.0 231.8 L300.0 229.4 L315.0 227.3 L330.0 225.7 L345.0 224.8 L360.0 224.8 L375.0 225.9 L390.0 228.1 L405.0 231.5 L420.0 236.0 L435.0 241.3 L450.0 247.3 L465.0 253.5 L480.0 259.8 L495.0 265.7 L510.0 270.9 L525.0 275.1 L540.0 278.2 L555.0 279.9 L570.0 280.3 L585.0 279.4 L600.0 277.4 L615.0 274.5 L630.0 270.9 L645.0 266.9 L660.0 262.8 L675.0 258.8 L690.0 255.2 L705.0 252.0 L720.0 249.5 L735.0 247.4 L750.0 245.9 L765.0 244.7 L780.0 243.6 L795.0 242.7 L810.0 241.6 L825.0 240.2 L840.0 238.5 L855.0 236.5 L870.0 234.3 L885.0 231.8 L900.0 229.4 L915.0 227.3 L930.0 225.7 L945.0 224.8 L960.0 224.8 L975.0 225.9 L990.0 228.1 L1005.0 231.5 L1020.0 236.0 L1035.0 241.3 L1050.0 247.3 L1065.0 253.5 L1080.0 259.8 L1095.0 265.7 L1110.0 270.9 L1125.0 275.1 L1140.0 278.2 L1155.0 279.9 L1170.0 280.3 L1185.0 279.4 L1200.0 277.4 L1215.0 274.5 L1230.0 270.9 L1245.0 266.9 L1260.0 262.8 L1275.0 258.8 L1290.0 255.2 L1305.0 252.0 L1320.0 249.5 L1335.0 247.4 L1350.0 245.9 L1365.0 244.7 L1380.0 243.6 L1395.0 242.7 L1410.0 241.6 L1425.0 240.2 L1440.0 238.5 L1455.0 236.5 L1470.0 234.3 L1485.0 231.8 L1500.0 229.4 L1515.0 227.3 L1530.0 225.7 L1545.0 224.8 L1560.0 224.8 L1575.0 225.9 L1590.0 228.1 L1605.0 231.5 L1620.0 236.0 L1635.0 241.3 L1650.0 247.3 L1665.0 253.5 L1680.0 259.8 L1695.0 265.7 L1710.0 270.9 L1725.0 275.1 L1740.0 278.2 L1755.0 279.9 L1770.0 280.3 L1785.0 279.4 L1800.0 277.4%22 fill=%22none%22 stroke=%22%23fff%22 stroke-opacity=%220.15%22 stroke-width=%221.2%22/%3E%3C/svg%3E"); }
+html[data-dashboard-layout="ps3"] body.app::after { height: 44vh; background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1800 420%22 width=%221800%22 height=%22420%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23fff%22 stop-opacity=%22.55%22/%3E%3Cstop offset=%221%22 stop-color=%22%23fff%22 stop-opacity=%220%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d=%22M0.0 254.5 L15.0 252.0 L30.0 249.6 L45.0 247.2 L60.0 244.8 L75.0 242.5 L90.0 240.3 L105.0 238.2 L120.0 236.1 L135.0 234.1 L150.0 232.3 L165.0 230.5 L180.0 228.9 L195.0 227.4 L210.0 226.0 L225.0 224.7 L240.0 223.5 L255.0 222.4 L270.0 221.4 L285.0 220.5 L300.0 219.7 L315.0 219.0 L330.0 218.3 L345.0 217.7 L360.0 217.2 L375.0 216.7 L390.0 216.2 L405.0 215.7 L420.0 215.3 L435.0 214.8 L450.0 214.3 L465.0 213.9 L480.0 213.3 L495.0 212.8 L510.0 212.2 L525.0 211.5 L540.0 210.8 L555.0 210.0 L570.0 209.2 L585.0 208.3 L600.0 207.4 L615.0 206.4 L630.0 205.4 L645.0 204.3 L660.0 203.2 L675.0 202.1 L690.0 200.9 L705.0 199.7 L720.0 198.6 L735.0 197.4 L750.0 196.3 L765.0 195.2 L780.0 194.2 L795.0 193.3 L810.0 192.4 L825.0 191.6 L840.0 191.0 L855.0 190.4 L870.0 190.1 L885.0 189.8 L900.0 189.8 L915.0 189.9 L930.0 190.2 L945.0 190.7 L960.0 191.4 L975.0 192.2 L990.0 193.3 L1005.0 194.6 L1020.0 196.2 L1035.0 197.9 L1050.0 199.8 L1065.0 201.9 L1080.0 204.2 L1095.0 206.7 L1110.0 209.4 L1125.0 212.2 L1140.0 215.2 L1155.0 218.3 L1170.0 221.5 L1185.0 224.8 L1200.0 228.1 L1215.0 231.6 L1230.0 235.0 L1245.0 238.5 L1260.0 242.0 L1275.0 245.4 L1290.0 248.8 L1305.0 252.1 L1320.0 255.3 L1335.0 258.4 L1350.0 261.4 L1365.0 264.3 L1380.0 266.9 L1395.0 269.4 L1410.0 271.7 L1425.0 273.7 L1440.0 275.6 L1455.0 277.2 L1470.0 278.5 L1485.0 279.7 L1500.0 280.5 L1515.0 281.1 L1530.0 281.5 L1545.0 281.6 L1560.0 281.5 L1575.0 281.1 L1590.0 280.5 L1605.0 279.6 L1620.0 278.6 L1635.0 277.3 L1650.0 275.9 L1665.0 274.2 L1680.0 272.4 L1695.0 270.5 L1710.0 268.4 L1725.0 266.3 L1740.0 264.0 L1755.0 261.7 L1770.0 259.3 L1785.0 256.9 L1800.0 254.5 L1800 420 L0 420Z%22 fill=%22url(%23g)%22 fill-opacity=%220.09%22/%3E%3Cpath d=%22M0.0 254.5 L15.0 252.0 L30.0 249.6 L45.0 247.2 L60.0 244.8 L75.0 242.5 L90.0 240.3 L105.0 238.2 L120.0 236.1 L135.0 234.1 L150.0 232.3 L165.0 230.5 L180.0 228.9 L195.0 227.4 L210.0 226.0 L225.0 224.7 L240.0 223.5 L255.0 222.4 L270.0 221.4 L285.0 220.5 L300.0 219.7 L315.0 219.0 L330.0 218.3 L345.0 217.7 L360.0 217.2 L375.0 216.7 L390.0 216.2 L405.0 215.7 L420.0 215.3 L435.0 214.8 L450.0 214.3 L465.0 213.9 L480.0 213.3 L495.0 212.8 L510.0 212.2 L525.0 211.5 L540.0 210.8 L555.0 210.0 L570.0 209.2 L585.0 208.3 L600.0 207.4 L615.0 206.4 L630.0 205.4 L645.0 204.3 L660.0 203.2 L675.0 202.1 L690.0 200.9 L705.0 199.7 L720.0 198.6 L735.0 197.4 L750.0 196.3 L765.0 195.2 L780.0 194.2 L795.0 193.3 L810.0 192.4 L825.0 191.6 L840.0 191.0 L855.0 190.4 L870.0 190.1 L885.0 189.8 L900.0 189.8 L915.0 189.9 L930.0 190.2 L945.0 190.7 L960.0 191.4 L975.0 192.2 L990.0 193.3 L1005.0 194.6 L1020.0 196.2 L1035.0 197.9 L1050.0 199.8 L1065.0 201.9 L1080.0 204.2 L1095.0 206.7 L1110.0 209.4 L1125.0 212.2 L1140.0 215.2 L1155.0 218.3 L1170.0 221.5 L1185.0 224.8 L1200.0 228.1 L1215.0 231.6 L1230.0 235.0 L1245.0 238.5 L1260.0 242.0 L1275.0 245.4 L1290.0 248.8 L1305.0 252.1 L1320.0 255.3 L1335.0 258.4 L1350.0 261.4 L1365.0 264.3 L1380.0 266.9 L1395.0 269.4 L1410.0 271.7 L1425.0 273.7 L1440.0 275.6 L1455.0 277.2 L1470.0 278.5 L1485.0 279.7 L1500.0 280.5 L1515.0 281.1 L1530.0 281.5 L1545.0 281.6 L1560.0 281.5 L1575.0 281.1 L1590.0 280.5 L1605.0 279.6 L1620.0 278.6 L1635.0 277.3 L1650.0 275.9 L1665.0 274.2 L1680.0 272.4 L1695.0 270.5 L1710.0 268.4 L1725.0 266.3 L1740.0 264.0 L1755.0 261.7 L1770.0 259.3 L1785.0 256.9 L1800.0 254.5%22 fill=%22none%22 stroke=%22%23fff%22 stroke-opacity=%220.20%22 stroke-width=%221.2%22/%3E%3Cpath d=%22M0.0 304.8 L15.0 309.7 L30.0 312.9 L45.0 314.1 L60.0 313.5 L75.0 311.4 L90.0 308.1 L105.0 304.3 L120.0 300.3 L135.0 296.8 L150.0 293.8 L165.0 291.5 L180.0 289.8 L195.0 288.5 L210.0 287.2 L225.0 285.7 L240.0 283.7 L255.0 281.1 L270.0 277.9 L285.0 274.6 L300.0 271.4 L315.0 268.8 L330.0 267.4 L345.0 267.4 L360.0 269.3 L375.0 273.0 L390.0 278.2 L405.0 284.7 L420.0 291.7 L435.0 298.7 L450.0 304.8 L465.0 309.7 L480.0 312.9 L495.0 314.1 L510.0 313.5 L525.0 311.4 L540.0 308.1 L555.0 304.3 L570.0 300.3 L585.0 296.8 L600.0 293.8 L615.0 291.5 L630.0 289.8 L645.0 288.5 L660.0 287.2 L675.0 285.7 L690.0 283.7 L705.0 281.1 L720.0 277.9 L735.0 274.6 L750.0 271.4 L765.0 268.8 L780.0 267.4 L795.0 267.4 L810.0 269.3 L825.0 273.0 L840.0 278.2 L855.0 284.7 L870.0 291.7 L885.0 298.7 L900.0 304.8 L915.0 309.7 L930.0 312.9 L945.0 314.1 L960.0 313.5 L975.0 311.4 L990.0 308.1 L1005.0 304.3 L1020.0 300.3 L1035.0 296.8 L1050.0 293.8 L1065.0 291.5 L1080.0 289.8 L1095.0 288.5 L1110.0 287.2 L1125.0 285.7 L1140.0 283.7 L1155.0 281.1 L1170.0 277.9 L1185.0 274.6 L1200.0 271.4 L1215.0 268.8 L1230.0 267.4 L1245.0 267.4 L1260.0 269.3 L1275.0 273.0 L1290.0 278.2 L1305.0 284.7 L1320.0 291.7 L1335.0 298.7 L1350.0 304.8 L1365.0 309.7 L1380.0 312.9 L1395.0 314.1 L1410.0 313.5 L1425.0 311.4 L1440.0 308.1 L1455.0 304.3 L1470.0 300.3 L1485.0 296.8 L1500.0 293.8 L1515.0 291.5 L1530.0 289.8 L1545.0 288.5 L1560.0 287.2 L1575.0 285.7 L1590.0 283.7 L1605.0 281.1 L1620.0 277.9 L1635.0 274.6 L1650.0 271.4 L1665.0 268.8 L1680.0 267.4 L1695.0 267.4 L1710.0 269.3 L1725.0 273.0 L1740.0 278.2 L1755.0 284.7 L1770.0 291.7 L1785.0 298.7 L1800.0 304.8 L1800 420 L0 420Z%22 fill=%22url(%23g)%22 fill-opacity=%220.06%22/%3E%3Cpath d=%22M0.0 304.8 L15.0 309.7 L30.0 312.9 L45.0 314.1 L60.0 313.5 L75.0 311.4 L90.0 308.1 L105.0 304.3 L120.0 300.3 L135.0 296.8 L150.0 293.8 L165.0 291.5 L180.0 289.8 L195.0 288.5 L210.0 287.2 L225.0 285.7 L240.0 283.7 L255.0 281.1 L270.0 277.9 L285.0 274.6 L300.0 271.4 L315.0 268.8 L330.0 267.4 L345.0 267.4 L360.0 269.3 L375.0 273.0 L390.0 278.2 L405.0 284.7 L420.0 291.7 L435.0 298.7 L450.0 304.8 L465.0 309.7 L480.0 312.9 L495.0 314.1 L510.0 313.5 L525.0 311.4 L540.0 308.1 L555.0 304.3 L570.0 300.3 L585.0 296.8 L600.0 293.8 L615.0 291.5 L630.0 289.8 L645.0 288.5 L660.0 287.2 L675.0 285.7 L690.0 283.7 L705.0 281.1 L720.0 277.9 L735.0 274.6 L750.0 271.4 L765.0 268.8 L780.0 267.4 L795.0 267.4 L810.0 269.3 L825.0 273.0 L840.0 278.2 L855.0 284.7 L870.0 291.7 L885.0 298.7 L900.0 304.8 L915.0 309.7 L930.0 312.9 L945.0 314.1 L960.0 313.5 L975.0 311.4 L990.0 308.1 L1005.0 304.3 L1020.0 300.3 L1035.0 296.8 L1050.0 293.8 L1065.0 291.5 L1080.0 289.8 L1095.0 288.5 L1110.0 287.2 L1125.0 285.7 L1140.0 283.7 L1155.0 281.1 L1170.0 277.9 L1185.0 274.6 L1200.0 271.4 L1215.0 268.8 L1230.0 267.4 L1245.0 267.4 L1260.0 269.3 L1275.0 273.0 L1290.0 278.2 L1305.0 284.7 L1320.0 291.7 L1335.0 298.7 L1350.0 304.8 L1365.0 309.7 L1380.0 312.9 L1395.0 314.1 L1410.0 313.5 L1425.0 311.4 L1440.0 308.1 L1455.0 304.3 L1470.0 300.3 L1485.0 296.8 L1500.0 293.8 L1515.0 291.5 L1530.0 289.8 L1545.0 288.5 L1560.0 287.2 L1575.0 285.7 L1590.0 283.7 L1605.0 281.1 L1620.0 277.9 L1635.0 274.6 L1650.0 271.4 L1665.0 268.8 L1680.0 267.4 L1695.0 267.4 L1710.0 269.3 L1725.0 273.0 L1740.0 278.2 L1755.0 284.7 L1770.0 291.7 L1785.0 298.7 L1800.0 304.8%22 fill=%22none%22 stroke=%22%23fff%22 stroke-opacity=%220.13%22 stroke-width=%221.2%22/%3E%3C/svg%3E"); animation-duration: 230s; animation-direction: reverse; }
+@keyframes ps3-drift { to { background-position-x: 1800px; } }
+@media (prefers-reduced-motion: reduce) {
+    html[data-dashboard-layout="ps3"] body.app::before, html[data-dashboard-layout="ps3"] body.app::after { animation: none; }
+}
+html[data-dashboard-layout="ps3"] .shell { position: relative; z-index: 1; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "nav" "main"; }
+html[data-dashboard-layout="ps3"] .sidebar { display: none; }
+html[data-dashboard-layout="ps3"] .topnav-bar { background: transparent; border-bottom: 0; padding: .8rem 1.6rem; }
+html[data-dashboard-layout="ps3"] .topnav-brand { color: #fff; font-weight: 400; letter-spacing: .02em; }
+html[data-dashboard-layout="ps3"] .brand-bot-emoji { display: none; }
+html[data-dashboard-layout="ps3"] .topnav-brand .layout-brand-mark { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 1px solid rgba(255,255,255,.7); border-radius: 50%; font-size: .75rem; }
+html[data-dashboard-layout="ps3"] .server-name { color: var(--muted); }
+html[data-dashboard-layout="ps3"] .workspace { padding: 0 clamp(14px, 3.4vw, 48px) 48px; }
+
+html[data-dashboard-layout="ps3"] .ps3-navigation { position: relative; display: block; padding-top: .5rem; }
+.ps3-clock { position: absolute; top: .2rem; right: 0; color: #dfe7ff; font-size: .95rem; font-weight: 300; white-space: pre; }
+.ps3-category-bar { display: flex; gap: clamp(.4rem, 2.4vw, 2.2rem); padding: 1.4rem 0 1rem; overflow-x: auto; scrollbar-width: none; }
+.ps3-category-bar::-webkit-scrollbar { display: none; }
+.ps3-category {
+    display: flex; flex: 0 0 auto; flex-direction: column; align-items: center; gap: .5rem; min-width: 88px; padding: .4rem .5rem;
+    background: transparent; border: 0; border-radius: 4px; color: #aab9e6; cursor: pointer; font: inherit; font-size: .82rem; font-weight: 300;
+    opacity: .72;
+}
+.ps3-category-icon { width: 42px; height: 42px; fill: none; stroke: currentColor; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
+.ps3-category[aria-pressed="true"] { color: #fff; opacity: 1; }
+.ps3-category[aria-pressed="true"] .ps3-category-icon { filter: drop-shadow(0 0 8px rgba(190, 210, 255, .85)); transform: scale(1.22); }
+.ps3-category:hover { opacity: 1; }
+.ps3-category:focus-visible { outline: 1px solid rgba(255,255,255,.8); outline-offset: 2px; }
+
+html[data-dashboard-layout="ps3"] .workspace-body { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 2.2rem; align-items: start; }
+html[data-dashboard-layout="ps3"] .ps3-options { display: flex; flex-direction: column; gap: .2rem; padding-top: .3rem; }
+.ps3-option { position: relative; padding: .42rem 0 .42rem 1.1rem; color: #b4c2ee; font-size: 1.02rem; font-weight: 300; text-decoration: none; transform-origin: left center; transition: transform .15s ease, color .15s ease; }
+.ps3-option:hover, .ps3-option:focus-visible { color: #fff; transform: scale(1.08); outline: 0; }
+.ps3-option[aria-current="page"] { color: #fff; font-weight: 400; }
+.ps3-option[aria-current="page"]::before { content: ""; position: absolute; top: 50%; left: 0; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px #fff; }
+html[data-dashboard-layout="ps3"] .workspace-body > main { max-width: 1120px; padding: .2rem 0 1rem; margin: 0; }
+html[data-dashboard-layout="ps3"] main > h1 { font-size: 2rem; font-weight: 200; letter-spacing: .01em; }
+html[data-dashboard-layout="ps3"] h2 { font-weight: 300; }
+html[data-dashboard-layout="ps3"] .card,
+html[data-dashboard-layout="ps3"] .stat-card,
+html[data-dashboard-layout="ps3"] .analytics-card { background: var(--card); border: 1px solid var(--border); border-radius: 3px; box-shadow: none; }
+html[data-dashboard-layout="ps3"] .button,
+html[data-dashboard-layout="ps3"] button { background: rgba(255,255,255,.13); border: 1px solid rgba(255,255,255,.36); border-radius: 2px; color: #fff; font-weight: 400; }
+html[data-dashboard-layout="ps3"] .button:hover, html[data-dashboard-layout="ps3"] button:hover { background: rgba(255,255,255,.24); }
+html[data-dashboard-layout="ps3"] button.danger { background: rgba(255, 110, 125, .22); border-color: rgba(255, 138, 150, .6); }
+html[data-dashboard-layout="ps3"] .ps3-category,
+html[data-dashboard-layout="ps3"] .ps3-category:hover { background: transparent; border: 0; }
+
+/* ------------------------------------------------------------------ mobile */
+@media (max-width: 860px) {
+    .wii-channel-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    html[data-dashboard-layout="ps3"] .workspace-body { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+    html[data-dashboard-layout="ps3"] .ps3-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+    .wii-stage { grid-template-columns: 1fr 1fr; grid-template-areas: "page page" "prev next"; }
+    .wii-page { grid-area: page; }
+    .wii-arrow-prev { grid-area: prev; justify-self: end; margin-right: 6px; }
+    .wii-arrow-next { grid-area: next; justify-self: start; margin-left: 6px; }
+    .wii-channel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .wii-channel { aspect-ratio: 16 / 11; }
+    html[data-dashboard-layout="wii"] .topnav-bar, html[data-dashboard-layout="ps3"] .topnav-bar { padding-right: .8rem; padding-left: .8rem; }
+    .dashboard-layout-picker label { display: none; }
+    .dashboard-layout-picker select { min-width: 0; }
+    .topnav-bar { min-width: 0; }
+    .topnav-bar .server-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ps3-clock { position: static; text-align: right; }
+}

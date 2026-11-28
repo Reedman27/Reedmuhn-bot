@@ -234,6 +234,24 @@ http://YOUR-SERVER-IP:8490
 
 The dashboard lets you configure most ReedMuhn features without manually entering Discord IDs.
 
+### Dashboard layouts
+
+The original ReedMuhn dashboard remains the default. The Style selector in the
+top bar switches between **Original**, **Wii** (a channel menu with a clock bar)
+and **PS3** (an XMB-style category row over slow waves). The choice is saved in
+the current browser only; it does not change server settings, bot permissions,
+routes, or stored data. All styles use the same dashboard pages and backend, and
+the Wii and PS3 menus are built from the already permission-filtered sidebar, so
+staff users never see pages the original navigation would hide.
+
+### Logging channel names
+
+Automatic private log destinations use the `🔒┊` prefix for every category,
+for example `🔒┊report-logs`, `🔒┊member-logs`, and `🔒┊message-logs`.
+When automatic setup encounters a channel created by an older release without
+the prefix, it reuses that channel and renames it when Discord permits. A
+custom channel chosen manually is left as-is.
+
 ### Screenshots
 
 Not included yet - drop your own in `docs/screenshots/` (see that folder's

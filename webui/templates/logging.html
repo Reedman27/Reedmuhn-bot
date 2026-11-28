@@ -10,25 +10,39 @@
 
 {% if channel_sync %}
 <section class="card">
-    <p class="hint {{ 'error' if channel_sync.status == 'failed' else '' }}">
-        {% if channel_sync.status == 'completed' %}
-            ✅ Last request ({{ channel_sync.created_at }}): created/reused {{ channel_sync.channel_name or ('#' + channel_sync.channel_id|string) }} and pointed <strong>{{ channel_sync.category }}</strong> logs there.
-        {% elif channel_sync.status == 'failed' %}
-            ⚠️ Last request ({{ channel_sync.created_at }}) to create a channel for <strong>{{ channel_sync.category }}</strong> failed: {{ channel_sync.error }}
-        {% else %}
-            ⏳ Creating a channel for <strong>{{ channel_sync.category }}</strong> - this updates within a couple seconds, refresh to check.
-        {% endif %}
-    </p>
+    <div class="channel-sync-status">
+        <span class="channel-sync-icon" aria-hidden="true">{% if channel_sync.status == 'completed' %}✅{% elif channel_sync.status == 'failed' %}⚠️{% else %}⏳{% endif %}</span>
+        <div class="channel-sync-copy">
+            {% if channel_sync.status == 'completed' %}
+                <strong>Channel ready</strong>
+                <p>Last request ({{ channel_sync.created_at }}): created/reused <code>{{ channel_sync.channel_name or ('#' + channel_sync.channel_id|string) }}</code> and pointed <strong>{{ channel_sync.category }}</strong> logs there.</p>
+            {% elif channel_sync.status == 'failed' %}
+                <strong>Channel creation failed</strong>
+                <p>Last request ({{ channel_sync.created_at }}) for <strong>{{ channel_sync.category }}</strong>: {{ channel_sync.error }}</p>
+            {% else %}
+                <strong>Creating private log channel</strong>
+                <p>Waiting for the bot worker to create or reuse the destination for <strong>{{ channel_sync.category }}</strong>.</p>
+                <div class="channel-creation-guide">
+                    <span class="channel-creation-line" aria-hidden="true"></span>
+                    <code>{{ category_channel_names.get(channel_sync.category, '🔒┊' ~ channel_sync.category ~ '-logs') }}</code>
+                </div>
+            {% endif %}
+        </div>
+    </div>
 </section>
 {% endif %}
 
 <section class="card">
     <h2>Automatic log channels</h2>
-    <p class="hint">Create or reuse a separate private log channel for every category in one click. This works like the WebUI's Muted Role automation: the dashboard queues it, and the bot creates the Discord channels.</p>
+    <p class="hint">Create or reuse a separate private log channel for every category in one click. Every automatic channel uses the same lock-and-divider prefix so the log channels line up clearly in Discord.</p>
     <form method="post" action="/guild/{{ guild_id }}/logging/auto-create" class="setting-row">
         <div>
             <strong>Make log channels</strong>
-            <div class="hint">Creates: <code>#member-logs</code>, <code>#message-logs</code>, <code>#moderation-logs</code>, <code>#automod-logs</code>, <code>#ticket-logs</code>, <code>#report-logs</code>, <code>#server-logs</code>, and <code>#voice-logs</code>.</div>
+            <ul class="channel-name-list" aria-label="Automatic private log channel names">
+                {% for slug in ["member-logs", "message-logs", "moderation-logs", "automod-logs", "ticket-logs", "report-logs", "server-logs", "voice-logs"] %}
+                <li><span class="channel-name-prefix">🔒┊</span><span class="channel-name-slug">{{ slug }}</span></li>
+                {% endfor %}
+            </ul>
         </div>
         <button type="submit">Create / reuse channels</button>
     </form>
@@ -46,7 +60,7 @@
         </div>
         <select name="channel_id" required>
             <option value="off" {% if not configured.get(key) %}selected{% endif %}>Off</option>
-            <option value="auto">Automatic — create/reuse "{{ category_channel_names.get(key, key + '-logs') }}"</option>
+            <option value="auto">Automatic — create/reuse "{{ category_channel_names.get(key, '🔒┊' ~ key ~ '-logs') }}"</option>
             {% for cid, cname, ctype, position in channel_choices %}
             <option value="{{ cid }}" {% if configured.get(key) == cid %}selected{% endif %}>#{{ cname }}</option>
             {% endfor %}
