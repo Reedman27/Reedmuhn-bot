@@ -19,6 +19,12 @@ overwrite (and only where it isn't already explicitly denied), remembering
 each channel's prior value so Unlock restores it exactly - never "no
 overwrite" by default, which could accidentally open a channel that was
 deliberately locked before the emergency started.
+
+Single channels can also be locked or unlocked on their own (lock_channel /
+unlock_channel). They share the same lockdown record as the server-wide
+lockdown, so a channel locked by itself is restored exactly by either its own
+Unlock or the server-wide Unlock, and unlocking one channel mid-lockdown
+reopens just that channel while the rest stay locked.
 """
 import logging
 
@@ -60,6 +66,10 @@ class Emergency(commands.Cog):
                     result = await self._lockdown(guild, params.get("started_by", 0))
                 elif action == "unlock":
                     result = await self._unlock(guild)
+                elif action == "lock_channel":
+                    result = await self._lock_channel(guild, params.get("channel_id"), params.get("started_by", 0))
+                elif action == "unlock_channel":
+                    result = await self._unlock_channel(guild, params.get("channel_id"))
                 elif action == "revoke_invites":
                     result = await self._revoke_invites(guild)
                 elif action == "mass_timeout":
@@ -107,8 +117,74 @@ class Emergency(commands.Cog):
                 prior_by_channel.pop(channel.id, None)
 
         if prior_by_channel:
-            self.bot.db.set_lockdown_state(guild.id, prior_by_channel, started_by)
+            self._remember_locked(guild.id, prior_by_channel, started_by)
         return {"locked": locked, "already_locked": skipped, "failed": failed}
+
+    def _remember_locked(self, guild_id: int, new_priors: dict[int, bool | None], started_by: int) -> None:
+        """Adds channels to the lockdown record without dropping ones already
+        in it (e.g. a single channel locked before a server-wide lockdown),
+        and keeps the original start time if a record already exists."""
+        state = self.bot.db.get_lockdown_state(guild_id)
+        if state is None:
+            self.bot.db.set_lockdown_state(guild_id, new_priors, started_by)
+            return
+        merged = dict(state["channel_overwrites"])
+        for channel_id, prior in new_priors.items():
+            merged.setdefault(str(channel_id), prior)
+        self.bot.db.update_lockdown_state(guild_id, merged)
+
+    @staticmethod
+    def _lockable(channel) -> bool:
+        return isinstance(channel, discord.TextChannel)  # includes announcement channels
+
+    async def _lock_channel(self, guild: discord.Guild, channel_id: int | None, started_by: int) -> dict:
+        channel = guild.get_channel(int(channel_id)) if channel_id else None
+        if channel is None or not self._lockable(channel):
+            return {"error": "That text channel no longer exists."}
+        me = guild.me
+        if me is not None and not channel.permissions_for(me).manage_permissions:
+            return {"error": f"The bot can't manage permissions in #{channel.name}."}
+        everyone = guild.default_role
+        overwrite = channel.overwrites_for(everyone)
+        if overwrite.send_messages is False:
+            return {"channel": f"#{channel.name}", "note": "Already locked - nothing changed."}
+        prior = overwrite.send_messages
+        overwrite.send_messages = False
+        await channel.set_permissions(everyone, overwrite=overwrite, reason="Emergency: lock channel (dashboard)")
+        self._remember_locked(guild.id, {channel.id: prior}, started_by)
+        return {"channel": f"#{channel.name}", "locked": 1}
+
+    async def _unlock_channel(self, guild: discord.Guild, channel_id: int | None) -> dict:
+        channel = guild.get_channel(int(channel_id)) if channel_id else None
+        state = self.bot.db.get_lockdown_state(guild.id)
+        tracked = dict(state["channel_overwrites"]) if state else {}
+        key = str(channel_id)
+        if channel is None or not self._lockable(channel):
+            if key in tracked:  # channel is gone - drop its stale record
+                tracked.pop(key)
+                self.bot.db.update_lockdown_state(guild.id, tracked)
+            return {"error": "That text channel no longer exists."}
+
+        everyone = guild.default_role
+        overwrite = channel.overwrites_for(everyone)
+        if key in tracked:
+            # Locked by the bot: put back exactly what was there before.
+            overwrite.send_messages = tracked[key]
+            note = "Restored its previous permission."
+        elif overwrite.send_messages is False:
+            # Locked by hand (or before the bot was tracking it): the admin
+            # picked this exact channel to reopen, so clear the deny.
+            overwrite.send_messages = None
+            note = "Removed the @everyone Send Messages deny (it wasn't locked by the bot)."
+        else:
+            return {"channel": f"#{channel.name}", "note": "Not locked - nothing changed."}
+
+        reason = "Emergency: unlock channel (dashboard)"
+        await channel.set_permissions(everyone, overwrite=None if overwrite.is_empty() else overwrite, reason=reason)
+        if key in tracked:
+            tracked.pop(key)
+            self.bot.db.update_lockdown_state(guild.id, tracked)
+        return {"channel": f"#{channel.name}", "unlocked": 1, "note": note}
 
     async def _unlock(self, guild: discord.Guild) -> dict:
         state = self.bot.db.get_lockdown_state(guild.id)

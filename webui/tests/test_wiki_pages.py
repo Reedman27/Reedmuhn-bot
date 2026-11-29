@@ -145,3 +145,37 @@ def test_search_finds_wiki_topics(authed_client):
 def test_search_for_wiki_itself_does_not_say_no_results(authed_client):
     page = authed_client.get(f"/guild/{TEST_GUILD_ID}/search?q=antinuke")
     assert "No results for" not in page.text
+
+
+# ---- wiki search, contents and navigation -------------------------------------
+
+
+def test_wiki_index_search_shows_matching_topics(authed_client):
+    html = authed_client.get(f"{BASE}?q=unlock+channel").text
+    assert "?topic=emergency" in html
+    assert "result" in html
+    assert "?topic=music" not in html
+
+
+def test_wiki_index_search_with_no_hits(authed_client):
+    assert "Nothing matched" in authed_client.get(f"{BASE}?q=zzzqqqxx").text
+
+
+def test_wiki_search_query_is_escaped(authed_client):
+    html = authed_client.get(f"{BASE}?q=%3Cscript%3E").text
+    assert "“<script>”" not in html
+    assert "&lt;script&gt;" in html
+
+
+def test_topic_has_contents_and_prev_next(authed_client):
+    html = authed_client.get(f"{BASE}?topic=emergency").text
+    assert "On this page" in html
+    assert 'href="#single-channels"' in html and 'id="single-channels"' in html
+    assert 'rel="prev"' in html and "?topic=raid" in html
+    assert 'rel="next"' in html and "?topic=verification" in html
+
+
+def test_neighbors_cover_the_whole_index():
+    first, last = wiki_pages.TOPICS[0]["slug"], wiki_pages.TOPICS[-1]["slug"]
+    assert wiki_pages.neighbors(first)[0] is None
+    assert wiki_pages.neighbors(last)[1] is None

@@ -1,8 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ topic.title }} - Wiki - {{ guild_name }}{% endblock %}
 {% block content %}
-<p class="hint"><a href="/guild/{{ guild_id }}/wiki">&larr; All wiki topics</a></p>
+<p class="hint"><a href="/guild/{{ guild_id }}/wiki">&larr; All wiki topics</a> · <span class="muted">{{ topic.group }}</span></p>
 <h1>{{ topic.title }}</h1>
+<form method="get" action="/guild/{{ guild_id }}/wiki" class="wiki-search" role="search">
+    <label for="wiki_q" class="sr-only">Search the wiki</label>
+    <input id="wiki_q" type="search" name="q" maxlength="100" placeholder="Search the wiki…">
+    <button type="submit">Search</button>
+</form>
 
 <article class="man">
     <section class="card">
@@ -10,8 +15,19 @@
         <p><strong>{{ topic.title }}</strong> - {{ topic.summary }}</p>
     </section>
 
+    {% if topic.sections|length + (1 if commands else 0) > 2 %}
+    <nav class="card wiki-toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ol>
+            {% if commands %}<li><a href="#synopsis">Synopsis</a></li>{% endif %}
+            {% for section in topic.sections %}<li><a href="#{{ anchors[loop.index0] }}">{{ section.title }}</a></li>{% endfor %}
+            {% if topic.page is not none %}<li><a href="#dashboard">Dashboard</a></li>{% endif %}
+        </ol>
+    </nav>
+    {% endif %}
+
     {% if commands %}
-    <section class="card">
+    <section class="card" id="synopsis">
         <h2>Synopsis</h2>
         <table class="man-commands"><thead><tr><th>Command</th><th>What it does</th><th>Needs</th></tr></thead><tbody>
         {% for command, description, requirement in commands %}
@@ -23,7 +39,7 @@
     {% endif %}
 
     {% for section in topic.sections %}
-    <section class="card">
+    <section class="card" id="{{ anchors[loop.index0] }}">
         <h2>{{ section.title }}</h2>
         {% for paragraph in section.text %}<p>{{ paragraph }}</p>{% endfor %}
         {% if section.bullets %}<ul>{% for item in section.bullets %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
@@ -31,7 +47,7 @@
     {% endfor %}
 
     {% if topic.page is not none %}
-    <section class="card">
+    <section class="card" id="dashboard">
         <h2>Dashboard</h2>
         {% if can_open_page %}
         <p><a href="/guild/{{ guild_id }}{{ '/' + topic.page if topic.page else '' }}">{{ topic.page_label }}</a></p>
@@ -48,6 +64,12 @@
         {% for t in see_also %}<li><a href="/guild/{{ guild_id }}/wiki?topic={{ t.slug }}">{{ t.title }}</a></li>{% endfor %}
         </ul>
     </section>
+    {% endif %}
+    {% if prev_topic or next_topic %}
+    <nav class="wiki-pager" aria-label="Previous and next topic">
+        {% if prev_topic %}<a href="/guild/{{ guild_id }}/wiki?topic={{ prev_topic.slug }}" rel="prev">&larr; {{ prev_topic.title }}</a>{% else %}<span></span>{% endif %}
+        {% if next_topic %}<a href="/guild/{{ guild_id }}/wiki?topic={{ next_topic.slug }}" rel="next">{{ next_topic.title }} &rarr;</a>{% endif %}
+    </nav>
     {% endif %}
 </article>
 {% endblock %}

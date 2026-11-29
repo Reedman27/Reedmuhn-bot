@@ -1056,8 +1056,20 @@ async def emergency_page(request: Request, guild_id: int):
             "result": row["result"],
         })
     roles = [{"id": rid, "name": name} for rid, name, _pos in db.list_bot_roles(guild_id)]
+    text_channels = sorted(
+        ({"id": cid, "name": name} for cid, name, _type, _pos in
+         db.list_bot_channels(guild_id, "text") + db.list_bot_channels(guild_id, "news")),
+        key=lambda c: c["name"].lower(),
+    )
+    locked_channels = sorted(
+        ({"id": int(cid), "label": channel_label(guild_id, int(cid))}
+         for cid in (lockdown_state["channel_overwrites"] if lockdown_state else {})),
+        key=lambda c: c["label"].lower(),
+    )
     return render(
         request, "emergency.html", guild_id, "emergency",
+        text_channels=text_channels,
+        locked_channels=locked_channels,
         locked=lockdown_state is not None,
         locked_channel_count=len(lockdown_state["channel_overwrites"]) if lockdown_state else 0,
         locked_since=datetime.fromtimestamp(lockdown_state["started_at"]).strftime("%Y-%m-%d %H:%M") if lockdown_state else None,
@@ -1088,6 +1100,33 @@ async def emergency_unlock_route(request: Request, guild_id: int, confirm_text: 
     db.queue_emergency_request(guild_id, "unlock", {})
     await _wake("emergency")
     return RedirectResponse(f"/guild/{guild_id}/emergency?queued=unlock", status_code=303)
+
+
+@app.post("/guild/{guild_id}/emergency/lock-channel")
+async def emergency_lock_channel_route(request: Request, guild_id: int, channel_id: int = Form(...)):
+    if (r := await require_auth(request)):
+        return r
+    if not validate_channel(guild_id, channel_id, ("text", "news")):
+        return RedirectResponse(f"/guild/{guild_id}/emergency?error=channel", status_code=303)
+    db.queue_emergency_request(guild_id, "lock_channel", {"channel_id": channel_id, "started_by": 0})
+    await _wake("emergency")
+    return RedirectResponse(f"/guild/{guild_id}/emergency?queued=lock_channel", status_code=303)
+
+
+@app.post("/guild/{guild_id}/emergency/unlock-channel")
+async def emergency_unlock_channel_route(request: Request, guild_id: int, channel_id: int = Form(...)):
+    if (r := await require_auth(request)):
+        return r
+    # A channel still in the lockdown record may have been deleted since, so
+    # it won't be in bot_channels any more - allow it so its stale record can
+    # be cleared, but nothing else outside this guild's known text channels.
+    state = db.get_lockdown_state(guild_id)
+    tracked = state is not None and str(channel_id) in state["channel_overwrites"]
+    if not tracked and not validate_channel(guild_id, channel_id, ("text", "news")):
+        return RedirectResponse(f"/guild/{guild_id}/emergency?error=channel", status_code=303)
+    db.queue_emergency_request(guild_id, "unlock_channel", {"channel_id": channel_id})
+    await _wake("emergency")
+    return RedirectResponse(f"/guild/{guild_id}/emergency?queued=unlock_channel", status_code=303)
 
 
 @app.post("/guild/{guild_id}/emergency/revoke-invites")
