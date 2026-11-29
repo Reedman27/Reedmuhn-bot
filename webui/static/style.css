@@ -741,6 +741,18 @@ code {
 .man-commands td:first-child { white-space: nowrap; }
 .wiki-topics { list-style: none; margin: 0.5rem 0 0; padding: 0; }
 .wiki-topics li { padding: 0.3rem 0; line-height: 1.45; }
+.man a, .wiki-topics a, .wiki-jump a, .wiki-pager a, .wiki-toc a, .hint a { color: var(--accent); }
+.wiki-search { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.75rem 0; }
+.wiki-search input[type="search"] { flex: 1 1 16rem; min-width: 0; margin: 0; }
+.wiki-search button { margin: 0; }
+.wiki-jump { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
+.wiki-jump a { white-space: nowrap; }
+.wiki-toc ol { margin: 0.25rem 0 0; padding-left: 1.4rem; columns: 2 14rem; }
+.wiki-toc li { padding: 0.15rem 0; }
+.wiki-pager { display: flex; justify-content: space-between; gap: 1rem; margin: 1rem 0; flex-wrap: wrap; }
+.wiki-pager a[rel="next"] { margin-left: auto; text-align: right; }
+:target.card { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ---- youtube watch settings ---- */
 
