@@ -106,7 +106,7 @@ class RaidDetection(commands.Cog):
         )
         embed.add_field(name="Response", value=ACTION_LABELS.get(cfg["action"], cfg["action"]), inline=False)
         if cfg["action"] == "lockdown":
-            embed.add_field(name="Note", value="Channels are now locked - use /unlock or the dashboard's Emergency page once this settles.", inline=False)
+            embed.add_field(name="Note", value="Channels are now locked - use the dashboard's Emergency page to unlock all or single channels once this settles.", inline=False)
 
         channel = guild.get_channel(cfg["log_channel_id"]) if cfg["log_channel_id"] else None
         if channel is not None:

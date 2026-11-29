@@ -10,6 +10,8 @@ the database layer; when one of those changes, update the topic too.
 """
 from __future__ import annotations
 
+import re
+
 from help_commands import COMMANDS
 
 GROUPS = (
@@ -307,18 +309,94 @@ TOPICS = [
     ),
     topic(
         "emergency", "Emergency tools", "Moderation & Safety",
-        "Dashboard-triggered server-wide lockdown, invite revoke and mass timeout.",
+        "Dashboard-triggered lockdown, single-channel lock/unlock, invite revoke and mass timeout.",
         page="emergency",
         sections=[
             sec(
                 "Description",
                 [
-                    "Four buttons for when something is going wrong right now: lockdown, unlock, revoke all invites, "
-                    "and mass timeout. They are carried out by the bot, so the bot needs the matching permissions.",
+                    "The Emergency page is for when something is going wrong right now: a raid, a spam wave, a "
+                    "compromised account. Every action is queued by the dashboard and carried out by the bot within "
+                    "a couple of seconds, so the bot needs the matching Discord permissions. Results show up in "
+                    "Recent emergency actions on the same page and in the moderation log channel.",
+                    "These are dashboard-only on purpose: there are no slash commands for them. The server-wide "
+                    "actions ask you to type a confirmation phrase first.",
+                ],
+            ),
+            sec(
+                "Server-wide lockdown",
+                [
+                    "Lock down server (phrase LOCKDOWN) denies Send Messages for @everyone in every text and "
+                    "announcement channel the bot can manage. Before changing a channel the bot remembers what the "
+                    "@everyone permission was, so it can be put back exactly.",
+                    "Unlock all (phrase UNLOCK) restores every channel the bot locked to its earlier permission. A "
+                    "channel that was already locked before the lockdown is left alone by both buttons.",
+                ],
+                bullets=[
+                    "Running the lockdown again while one is active locks channels that are still open and keeps "
+                    "the ones already locked.",
+                    "If some channels can't be restored, they stay in the record and the result says how many; "
+                    "press Unlock all again to retry them.",
+                    "Role-specific overwrites (a role allowed to talk in a channel) are not touched, so staff roles "
+                    "with their own allow can still speak.",
+                ],
+            ),
+            sec(
+                "Single channels",
+                [
+                    "Lock or unlock one channel without touching the rest. Pick it from the list and press Lock "
+                    "channel or Unlock channel; this asks once but does not need a typed phrase.",
+                ],
+                bullets=[
+                    "Every channel the bot has locked is listed with its own Unlock button. Unlocking one "
+                    "mid-lockdown reopens only that channel, with its previous permission.",
+                    "A channel locked on its own is in the same record as the lockdown, so Unlock all also "
+                    "reopens it.",
+                    "Unlocking a channel the bot did not lock (for example one locked by hand) removes its "
+                    "@everyone Send Messages deny.",
+                    "Unlocking a channel that is not locked changes nothing.",
+                ],
+            ),
+            sec(
+                "Revoke all invites",
+                [
+                    "Phrase REVOKE INVITES. Deletes every active invite link. Members already in the server are not "
+                    "affected, and new invites can be made afterwards.",
+                ],
+            ),
+            sec(
+                "Mass timeout by role",
+                [
+                    "Phrase MASS TIMEOUT. Times out every current member of a role for 1 minute up to 28 days, with "
+                    "an optional reason that is saved to each member's history.",
+                ],
+                bullets=[
+                    "Skipped automatically: the server owner, Administrators, bots, and anyone whose top role is "
+                    "at or above the bot's.",
+                ],
+            ),
+            sec(
+                "Bot permissions needed",
+                bullets=[
+                    "Lockdown and channel lock/unlock: Manage Permissions (Manage Roles) in each channel. "
+                    "Channels the bot can't manage are counted as failed.",
+                    "Revoke all invites: Manage Server.",
+                    "Mass timeout: Moderate Members, and a role above the members being timed out.",
+                ],
+            ),
+            sec(
+                "During a raid",
+                bullets=[
+                    "Lock down the server and revoke invites first to stop the flood.",
+                    "Unlock single channels (an announcements or staff channel) as you need them.",
+                    "Use Mass timeout on an auto-assigned role if the raiders already have it.",
+                    "When it's over, press Unlock all.",
+                    "If Raid Detection is set to lock all text channels, it uses this same lockdown, so its "
+                    "channels appear here and Unlock all reopens them.",
                 ],
             ),
         ],
-        see_also=("raid", "antinuke"),
+        see_also=("raid", "antinuke", "verification", "logging"),
     ),
     topic(
         "verification", "Verification", "Moderation & Safety",
@@ -873,6 +951,19 @@ def commands_for(prefixes) -> list[tuple[str, str, str]]:
                 seen.add(qualified)
                 out.append((qualified, description, requirement))
     return out
+
+
+def neighbors(slug: str) -> tuple[dict | None, dict | None]:
+    """The topics before and after this one in index order."""
+    order = [t for _group, topics in grouped_topics() for t in topics]
+    for i, t in enumerate(order):
+        if t["slug"] == slug:
+            return (order[i - 1] if i > 0 else None, order[i + 1] if i + 1 < len(order) else None)
+    return (None, None)
+
+
+def section_anchor(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "section"
 
 
 def grouped_topics() -> list[tuple[str, list[dict]]]:
