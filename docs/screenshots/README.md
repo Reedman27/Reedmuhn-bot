@@ -1,13 +1,22 @@
 # Screenshots
 
-Drop PNGs/JPGs in this folder and reference them from the main `README.md`
-("Dashboard" section) as `![Overview page](docs/screenshots/overview.png)`.
+Used by the main `README.md`.
 
-Suggested shots:
-- Dashboard Overview (server info + stats)
-- Temporary Voice settings page
-- Moderation / automod settings
-- The boot report embed in Discord
+| File | Shows |
+|---|---|
+| `hosted-sign-in.png` | The real sign-in page of the [hosted instance](https://serverhat.tail973a97.ts.net) |
+| `dashboard-overview.png` | Overview page, Original style |
+| `dashboard-analytics.png` | Analytics page |
+| `dashboard-automod.png` | AutoMod settings |
+| `dashboard-moderation.png` | Moderation page |
+| `dashboard-wii.png` | Overview page, Wii-inspired style |
+| `dashboard-ps3.png` | Overview page, PS3-inspired style |
 
-Nothing is included yet since this has to be captured from a real running
-instance.
+The `dashboard-*` images were captured (2026-11-30, 1440x900, default
+Catppuccin Mocha theme) from an unmodified local Reedmuhn instance whose
+database was filled with an **invented demo server** ("Reedmuhn Demo",
+made-up channels, roles and members). They show the real interface but no
+real server or user data.
+
+When adding screenshots from a real server, hide member names, avatars,
+message content, IDs and anything else private first.

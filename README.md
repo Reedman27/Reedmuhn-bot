@@ -1,342 +1,255 @@
-# 🤖 ReedMuhn Bot
+# Reedmuhn Bot
 
-**ReedMuhn** is a self-hosted Discord moderation and utility bot built with Python, `discord.py`, SQLite, FastAPI, and Docker.
+[![Build and publish](https://github.com/Reedman27/Reedmuhn-bot/actions/workflows/docker-publish.yml/badge.svg?branch=main)](https://github.com/Reedman27/Reedmuhn-bot/actions/workflows/docker-publish.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Docker Hub](https://img.shields.io/badge/Docker%20Hub-reedman27%2Freedmuhn--bot-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/reedman27/reedmuhn-bot)
 
-It combines moderation, automation, server management, and a full web dashboard into one bot.
+**Reedmuhn is a Discord moderation and community bot with a full web
+dashboard.** It covers moderation, automation, logging, tickets, community
+features and music in one bot. You configure it from your browser instead of
+remembering command syntax or copying IDs.
 
-## ⚠️ Status
+You can **use the hosted instance** run by Reedman27, or **host your own**
+copy from the open-source code and container images.
 
-This is a self-hosted personal/hobby project that gets iterated on a lot, including with AI assistance. Most of it is tested and works, but treat it as **hit-and-miss**, not a polished commercial product:
-
-- Some features may be half-finished, untested in production, or break on edge cases.
-- Configuration through the web dashboard is generally more reliable than raw database edits, but neither is guaranteed bug-free.
-- Back up your `data/` folder (the SQLite database) before updating.
-- Issues and PRs are welcome, but there's no support SLA - use at your own risk.
-
-## ✨ Features
-
-- 🛡️ Moderation — warnings, kicks, bans, tempbans, timeouts, mutes, purges
-- 📋 Numbered moderation cases and member history
-- 🚨 AutoMod and raid detection
-- 🔒 Emergency lockdown and security tools
-- 🎫 Tickets and modmail
-- 🚩 Reports
-- 🔗 Invite tracking
-- 🎭 Reaction roles and verification
-- 👋 Welcome messages and autoroles
-- 🎂 Birthdays
-- 🔢 Counting
-- 🔔 Reminders
-- 📺 YouTube notifications
-- 📡 Twitch and RSS/Atom notifications, live member/online/bot/channel counters
-- 🧮 XP levels, economy (coins), and giveaways
-- 🎙️ Temporary voice channels (creator permissions, temporary role, logging, one room per person)
-- 📊 Server info on the dashboard Overview and `/serverinfo`
-- 🎵 Music playback — queues, playlists, lyrics, effects, DJ role, 24/7 mode
-- ⭐ Starboard
-- 💡 Suggestions
-- 🎉 Fun commands
-- 📊 Server activity logging
-- 🖥️ Full web dashboard
-- 🤖 Optional AI integrations
-- 💾 Persistent SQLite storage
-
----
-
-**New here?** Read [docs/QUICKSTART.md](docs/QUICKSTART.md). Cogs are organized in feature folders - see [cogs/README.md](cogs/README.md).
-
-## 🗂️ Repo layout
-
-```
-bot.py              entry point for the Discord bot
-core/               shared code (fonts in core/assets/): db/ (the one database layer, one file per feature),
-                    utils, scheduler, framework (cog loader), automod_checks,
-                    redis_client, safe_feed, welcome_card
-cogs/               bot features, one folder per area (moderation, community, fun,
-                    music, notifications, utility, dashboard) - see cogs/README.md
-webui/              FastAPI dashboard: main.py, routes/, templates/, static/, tests/
-voicelink/          music engine (ported from Vocard, MIT); langs/ holds its translations
-lavalink/           Lavalink image for the music feature
-tests/              bot tests + requirements.txt for running them (dashboard tests: webui/tests/)
-docs/               QUICKSTART, CHANGELOG, THIRD_PARTY_NOTICES, licenses/, screenshots/
-```
-
-## 📚 Documentation
-
-| Document | For |
+| | |
 |---|---|
-| [INSTALL.md](INSTALL.md) | Step-by-step install on a fresh Fedora machine with Podman (beginner friendly) |
-| [DEPLOYMENT.md](DEPLOYMENT.md) | Running it as a service, HTTPS access, upgrades, backups, production readiness |
-| [CONFIGURATION.md](CONFIGURATION.md) | Every `.env` setting, what it does, defaults |
-| [AUDIT.md](AUDIT.md) | Latest code audit: findings, fixes, test results, known limitations |
-| [docs/QUICKSTART.md](docs/QUICKSTART.md) | First things to configure on the dashboard |
-
-## 🧪 Tests
-
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt -r webui/requirements.txt -r tests/requirements.txt
-.venv/bin/python -m pytest tests          # bot
-.venv/bin/python -m pytest webui/tests    # dashboard
-```
+| **Use it** | [Add Reedmuhn to your server](https://discord.com/oauth2/authorize?client_id=1535064202979311616&permissions=8&integration_type=0&scope=bot+applications.commands), then [open the hosted dashboard](https://serverhat.tail973a97.ts.net) and sign in with Discord. No password needed. |
+| **Host it** | Run your own copy with Docker or Podman: [installation guide](INSTALL.md) · [Docker Hub images](https://hub.docker.com/r/reedman27/reedmuhn-bot) |
+| **Build on it** | [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md) |
 
 ---
 
-# 🐳 Installation (quick version)
+## Try Reedmuhn — Hosted Instance
 
-Full walkthrough: **[INSTALL.md](INSTALL.md)**. You need a Discord application
-(bot token, OAuth2 client ID/secret, a redirect URL, and all three privileged
-gateway intents enabled - see INSTALL.md step 3).
+Reedmuhn has a live, publicly reachable instance operated by **Reedman27** on
+their own server, running the open-source software from this repository.
+Getting started takes two steps:
 
-### Fedora / Podman
+1. **[Add Reedmuhn to your Discord server →](https://discord.com/oauth2/authorize?client_id=1535064202979311616&permissions=8&integration_type=0&scope=bot+applications.commands)**
+   You need *Manage Server* permission in that server. Discord shows which
+   permissions the bot asks for (Administrator by default, because features
+   like lockdown, anti-nuke, logging and temporary voice manage channels and
+   roles). You can untick permissions, but the features that need them won't
+   work.
+2. **[Visit the hosted Reedmuhn instance →](https://serverhat.tail973a97.ts.net)**
+   and click *Continue with Discord* to open the dashboard for your server.
+
+![The hosted instance's sign-in page: a single "Continue with Discord" button](docs/screenshots/hosted-sign-in.png)
+
+How the hosted dashboard works:
+
+- **Sign in with Discord.** The dashboard uses Discord OAuth2. Click
+  *Continue with Discord*, approve, and you're in. No Reedmuhn account and no
+  server password.
+- **Only your servers.** After sign-in you see the servers where the
+  Reedmuhn bot is installed **and** you are the owner, have *Manage Server* or
+  *Administrator*, or were given dashboard access by the owner. You can't
+  see or change anyone else's server.
+- **Minimal sign-in permissions.** Signing in only asks Discord for your basic
+  profile and your server list (`identify`, `guilds`). It cannot read your
+  messages or act as you. Changes you make are carried out by the bot.
+- **The bot has to be in your server** (step 1). The dashboard only
+  manages servers the Reedmuhn bot has joined.
+
+Full details on sign-in, sessions, logout and what is stored:
+**[docs/AUTHENTICATION.md](docs/AUTHENTICATION.md)**.
+
+The hosted instance is a separate thing from the software. It's one
+deployment, run and paid for by Reedman27. It's a personal project with no
+uptime guarantee. If you want full control over availability and data, host
+your own copy (below). Everyone else in your server uses Reedmuhn through
+normal Discord slash commands and doesn't need the dashboard at all.
+
+---
+
+## Features
+
+**Moderation and safety**
+- Warnings, timeouts, kicks, bans, tempbans, mutes, purges
+- Numbered cases with private staff notes and member history
+- AutoMod (spam, mentions, caps, invites, banned words, GIFs) with escalation tiers
+- Raid detection, anti-nuke protection, emergency lockdown tools
+- Verification gate, reports, modmail, vote-kick
+- Detailed server activity logging into private log channels
+
+**Community**
+- Welcome messages with image cards, autoroles, sticky roles
+- Reaction roles, starboard, suggestions, polls, giveaways
+- XP levels with role rewards, an economy, counting game, birthdays
+- Invite tracking, temporary voice channels, support tickets
+- YouTube, Twitch and RSS/Atom notifications, live member counters
+- Custom commands, reminders, fun commands
+
+**Music** (optional)
+- `/music` with queues, saved playlists, lyrics, audio effects, DJ role and 24/7 mode, powered by Lavalink. See [docs/MUSIC.md](docs/MUSIC.md).
+
+**AI** (optional)
+- Connect any OpenAI-compatible provider per server from the dashboard.
+
+## The dashboard
+
+Most settings live in the web dashboard, with channel, role and member pickers
+instead of raw IDs.
+
+![Dashboard overview: server info and setup status](docs/screenshots/dashboard-overview.png)
+
+The dashboard also has an overview with server health and missing bot
+permissions, analytics, a moderation queue, case search, configuration
+snapshots, emergency controls, a built-in wiki and a command reference.
+
+Server owners can give moderators a **Staff** view, a trimmed menu with
+moderation tools but no settings. They can also limit the dashboard to
+specific people.
+
+### Three interface styles
+
+Pick a style from the selector in the top bar. The choice is saved in your
+browser only. Every style shows the same pages with the same permissions.
+
+| Style | What it looks like |
+|---|---|
+| **Original** (default) | The standard Reedmuhn dashboard with a grouped sidebar. |
+| **Wii-inspired** | Pale channel-menu grid, one group of pages at a time (arrows or dots to switch), bottom bar with a live clock. |
+| **PS3-inspired** | Deep blue background with slow waves and an XMB-style category row; pick a category to list its pages. Also has a clock. Waves stop if your system asks for reduced motion. |
+
+All styles combine with **about 40 colour themes** (Catppuccin, Nord, Dracula,
+Gruvbox, Solarized, Tokyo Night, OLED and more) plus a custom theme editor.
+The Wii and PS3 menus are built from the same permission-filtered navigation,
+so a style never shows a page you aren't allowed to open. Details:
+[docs/DASHBOARD_LAYOUTS.md](docs/DASHBOARD_LAYOUTS.md).
+
+| Analytics | AutoMod settings |
+|---|---|
+| ![Analytics page with member, message and command counts](docs/screenshots/dashboard-analytics.png) | ![AutoMod settings page](docs/screenshots/dashboard-automod.png) |
+| **Wii-inspired style** | **PS3-inspired style** |
+| ![The overview page in the Wii-inspired style](docs/screenshots/dashboard-wii.png) | ![The overview page in the PS3-inspired style](docs/screenshots/dashboard-ps3.png) |
+
+<sub>Dashboard screenshots are from a local Reedmuhn instance filled with an
+invented demo server ("Reedmuhn Demo"). No real server or user data is
+shown. More in [docs/screenshots](docs/screenshots/).</sub>
+
+---
+
+## Self-hosting
+
+Reedmuhn is built to be self-hosted. You need a Linux machine (or VM/VPS),
+**Docker** or **Podman** with compose, and a Discord application (bot token
+plus OAuth2 credentials).
 
 ```bash
-sudo dnf install -y podman podman-compose git openssl
 git clone https://github.com/Reedman27/Reedmuhn-bot.git
 cd Reedmuhn-bot
 mkdir -p data/redis data/lavalink-plugins
-cp .env.example .env && chmod 600 .env
-nano .env        # DISCORD_TOKEN, DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI
-podman-compose build
-podman-compose up -d
-podman logs -f mybot
+cp .env.example .env        # add DISCORD_TOKEN, DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI
+docker compose up -d        # or: podman-compose up -d
 ```
 
-### Docker
+The dashboard is then on port **8490**. For anything beyond a quick test,
+follow the guides:
 
-The same files work with Docker: `docker compose up -d --build`.
+| Guide | Covers |
+|---|---|
+| [INSTALL.md](INSTALL.md) | Step-by-step install with Docker or Podman, Discord Developer Portal setup, first checks |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Running as a service, HTTPS access, upgrades, backups and restore |
+| [CONFIGURATION.md](CONFIGURATION.md) | Every `.env` setting |
+| [docs/QUICKSTART.md](docs/QUICKSTART.md) | What to set up first on the dashboard |
+| [docs/MUSIC.md](docs/MUSIC.md) | Enabling music and fixing YouTube playback |
 
-### Pre-built images
+### Container images
 
-`podman-compose pull && podman-compose up -d` (or `docker compose pull && docker compose up -d`)
-uses the images published from `main` to Docker Hub instead of building.
+Images are published to Docker Hub as
+[`reedman27/reedmuhn-bot`](https://hub.docker.com/r/reedman27/reedmuhn-bot):
 
-Dashboard login is **Discord OAuth2** - there is no dashboard password in
-production. In the Developer Portal add the exact `DISCORD_REDIRECT_URI` under
-OAuth2 → Redirects. The dashboard requests only `identify` and `guilds` and lists
-a server only when (1) the bot is installed there and (2) you own it or have
-**Manage Server** / **Administrator** there; this is re-checked against Discord
-for every page, so changing the server ID in the URL doesn't bypass it.
-
-For remote access use Tailscale Funnel or another HTTPS reverse proxy, set
-`WEBUI_HTTPS_ONLY=1`, and don't publish port 8490 to the internet over plain
-HTTP (see [DEPLOYMENT.md](DEPLOYMENT.md#4-remote-access-https)).
-
----
-
-# 🔄 Updating
-
-```bash
-sh scripts/backup-db.sh                 # back up the database first
-git pull
-podman-compose build && podman-compose up -d
-```
-
-With pre-built images: `podman-compose pull && podman-compose up -d`.
-
-### 💾 Your data
-
-ReedMuhn stores persistent data in the `data/` directory - mainly
-`data/bot.db`. **Do not delete `data/` when updating.** The schema upgrades
-itself on start. Back it up with `scripts/backup-db.sh` (safe while running);
-see [DEPLOYMENT.md](DEPLOYMENT.md#6-backups) for nightly backups and restore.
-
----
-
-# 🌐 Dashboard
-
-Once ReedMuhn is running, open:
-
-```text
-http://YOUR-SERVER-IP:8490
-```
-
-The dashboard lets you configure most ReedMuhn features without manually entering Discord IDs.
-
-### Dashboard layouts
-
-The original ReedMuhn dashboard remains the default. The Style selector in the
-top bar switches between **Original**, **Wii** (a channel menu with a clock bar)
-and **PS3** (an XMB-style category row over slow waves). The choice is saved in
-the current browser only; it does not change server settings, bot permissions,
-routes, or stored data. All styles use the same dashboard pages and backend, and
-the Wii and PS3 menus are built from the already permission-filtered sidebar, so
-staff users never see pages the original navigation would hide.
-
-### Logging channel names
-
-Automatic private log destinations use the `🔒┊` prefix for every category,
-for example `🔒┊report-logs`, `🔒┊member-logs`, and `🔒┊message-logs`.
-When automatic setup encounters a channel created by an older release without
-the prefix, it reuses that channel and renames it when Discord permits. A
-custom channel chosen manually is left as-is.
-
-### Screenshots
-
-Not included yet - drop your own in `docs/screenshots/` (see that folder's
-README) and link them here, e.g.:
-
-```markdown
-![Dashboard overview](docs/screenshots/overview.png)
-![Temporary Voice settings](docs/screenshots/tempvoice.png)
-```
-
----
-
-# 🎵 Music
-
-ReedMuhn includes a dedicated `/music` command group using the Vocard-derived
-Voicelink engine and a separate Lavalink audio node. Music data (playlists,
-history, per-guild settings) is stored in the existing SQLite database; no
-external database service is required.
-
-### Commands
-
-- `/music` — connect, play, search, pause/resume, skip, queue, volume, loop,
-  shuffle, seek/rewind/forward, lyrics, filters, and more
-- `/music playlist` — create, list, add to, play, and delete saved playlists
-
-### Configuration
-
-Per-server settings (default volume, DJ role, 24/7 mode) are configured from
-the **Music** page in the web dashboard, under a guild's sidebar. Bot-wide
-defaults are set via optional environment variables in `.env`:
-
-| Variable | Default | Purpose |
+| Tag | Contents | Published by |
 |---|---|---|
-| `LAVALINK_HOST` | `lavalink` | Hostname of the Lavalink node (the compose service name) |
-| `LAVALINK_PORT` | `2333` | Lavalink's REST/WS port |
-| `LAVALINK_PASSWORD` | *(none - optional)* | Turns music on. Shared secret with the Lavalink container (start it with `docker compose --profile music up -d`). Blank = the bot runs normally and the music cog shows as off in the boot report. |
-| `MUSIC_SEARCH_PLATFORM` | `youtube` | Default source for bare (non-URL) search queries |
-| `MUSIC_LYRICS_PLATFORM` | `lrclib` | Lyrics provider |
-| `MUSIC_MAX_QUEUE` | `1000` | Max tracks per guild queue |
-| `MUSIC_MAX_PLAYLISTS` | `10` | Max saved playlists per user |
-| `MUSIC_MAX_TRACKS` | `500` | Max tracks per saved playlist |
-| `MUSIC_INACTIVE_CLEANUP` | `600` | Seconds of inactivity before the bot leaves an idle voice channel |
+| `bot` | The Discord bot | GitHub Actions on every push to `main`, after the test suite passes |
+| `webui` | The web dashboard | Same workflow as `bot` |
+| `lavalink` | Lavalink 4 audio server with Reedmuhn's config (music only) | Pushes to the `lavalink` branch |
 
-Self-deafen (whether the bot joins voice channels deafened) is **off by
-default** and is toggled per-server from the same Music dashboard page, not
-from `.env`. A background loop re-applies the saved setting every 30 seconds,
-so it self-corrects if something else changes the bot's voice state.
-
-### Troubleshooting: no audio / "Sign in to confirm you're not a bot"
-
-YouTube periodically tightens its bot detection, and Lavalink's
-[`youtube-source`](https://github.com/lavalink-devs/youtube-source) plugin
-(configured in `lavalink/application.yml`) is what has to keep up. If
-`/music play` connects to voice fine but nothing plays, check the Lavalink
-container's logs for errors like `AllClientsFailedException`, `Sign in to
-confirm you're not a bot`, or `No supported audio streams available`:
+There is no `latest` tag. Images are `linux/amd64`. On ARM (e.g. a Raspberry
+Pi), build locally with `docker compose build` / `podman-compose build`.
+Persistent data (the SQLite database, logs, the dashboard's signing key)
+lives in the `./data` folder, so updating is pull-and-restart:
 
 ```bash
-podman logs mybot-lavalink        # or: docker logs mybot-lavalink
+docker compose pull && docker compose up -d      # or: podman-compose pull && podman-compose up -d
 ```
-
-That's this issue, not a bug in ReedMuhn's own code. Fixes, roughly in order
-of effort:
-
-1. **Update the client list.** YouTube breaks individual InnerTube clients
-   over time; check the plugin's own
-   [client table](https://github.com/lavalink-devs/youtube-source#available-clients)
-   for the current recommended set and update `plugins.youtube.clients` in
-   `lavalink/application.yml`.
-2. **Enable OAuth** — the most reliable fix once client-list updates alone
-   stop helping. Under `plugins.youtube` in `lavalink/application.yml`:
-   ```yaml
-   oauth:
-     enabled: true
-     # refreshToken: ""   # add this once you have one - see below
-   ```
-   Redeploy, then watch `podman logs -f mybot-lavalink` for a Google
-   device-login URL and a short code (this needs
-   `logging.level.dev.lavalink.youtube.http.YoutubeOauth2Handler: INFO`,
-   already set in the shipped config). Open that URL, sign in with a **burner
-   YouTube account, not your main one** — the plugin's own docs warn this can
-   get an account rate-limited or banned — and enter the code. The same log
-   stream then prints a `refreshToken`; paste it into the `refreshToken:`
-   line above and redeploy once more. Without a saved `refreshToken`, every
-   container restart demands the device flow be redone by hand.
-3. **poToken** is a lighter, no-login alternative that only helps the
-   `WEB`/`WEBEMBEDDED` clients and needs periodic regeneration — see the
-   plugin's [poToken docs](https://github.com/lavalink-devs/youtube-source#using-a-potoken)
-   if OAuth isn't an option for you.
-
-### Credit
-
-The project gives explicit credit to Vocard Development / ChocoMeow (MIT) and
-keeps the original Vocard license. See `docs/THIRD_PARTY_NOTICES.md`.
-
-### Lavalink image
-
-The Lavalink node is published as the `:lavalink` tag in the same repo as
-the bot/webui images:
-
-`docker.io/<your-dockerhub-user>/reedmuhn-bot:lavalink`
-
-The GitHub Actions workflow `.github/workflows/lavalink-publish.yml` is intended
-for a dedicated `lavalink` branch. Changes under `lavalink/` on that branch
-publish only the Lavalink image. The normal `main` workflow publishes the bot
-and WebUI images.
-
-`lavalink/application.yml` and `lavalink/Dockerfile` are baked into the image
-at build time — there's no config file sitting on the host to hot-edit. Two
-ways to change it:
-
-- **Test locally first, without publishing anything.** From your clone, with
-  your edit already made to `lavalink/application.yml`:
-  ```bash
-  podman build -t docker.io/<your-dockerhub-user>/reedmuhn-bot:lavalink ./lavalink
-  podman-compose up -d lavalink   # or: docker compose up -d lavalink
-  ```
-  This only replaces your local image cache — nothing is pushed to Docker Hub
-  or Git, so it can't affect anyone else. Just don't re-run your normal
-  update script/`compose pull` afterwards, since that will pull the published
-  image and overwrite your local one.
-- **Publish for real, once you're confident.** Push the change to the
-  `lavalink` branch (it doesn't need to be merged into `main`) to trigger the
-  workflow above. This rebuilds only the `:lavalink` tag — the `:bot` and
-  `:webui` images are untouched — but it's still the one shared `:lavalink`
-  tag, so anyone else pulling it will get your change on their next update.
-
-# ⚡ Redis (fast/temporary state)
-
-SQLite (`data/bot.db`) stays the source of truth for anything permanent -
-warnings, cases, tickets, economy balances, music settings, etc. A small
-Redis instance handles data that's fine to lose: short cooldowns (XP gain,
-`/extras work`), rate limits, and WebUI<->bot wake signaling via Redis pub/sub.
-
-Docker Hub installs get this automatically - `docker-compose.yml` already
-includes a `redis` service, only reachable from the other containers on the
-compose network (never published to the host). There's nothing to configure;
-`REDIS_URL` is set for you.
-
-Redis is optional at the code level: if it is unavailable, cooldowns and
-rate-limit state fall back to memory (reset on restart) and WebUI actions
-remain safe because their SQLite queues are the source of truth. The bot and
-dashboard reconnect to Redis automatically when it comes back. When Redis is available, the
-WebUI publishes a small `webui:wake` notification after queueing an action, and
-the bot immediately wakes the matching worker instead of waiting for its next
-poll interval. The normal SQLite polling loop remains in place as the reliable
-fallback.
-
-# 🔐 Security
-
-See [`.github/SECURITY.md`](.github/SECURITY.md) for the current security model and the
-history of vulnerabilities found and fixed. See
-[`docs/CHANGELOG.md`](docs/CHANGELOG.md) for everything else that's changed.
-
-# 🤝 Contributing
-
-Bug reports, suggestions, and pull requests are welcome.
-
-If you find a bug or have an idea, open an issue on GitHub.
-
-# 📜 License
-
-ReedMuhn Bot is licensed under **MIT**.
-
-See [`LICENSE`](LICENSE) for the full license.
 
 ---
 
-**ReedMuhn Bot — One bot. One dashboard. Your server. ❤️**
+## How it works
+
+```mermaid
+flowchart LR
+    user(["Browser"]) -- "HTTPS" --> webui["Dashboard<br/>FastAPI"]
+    user -- "Sign in with Discord" --> discord["Discord"]
+    webui -- "OAuth2: profile + server list" --> discord
+    webui <--> db[("SQLite<br/>data/bot.db")]
+    bot["Discord bot<br/>discord.py"] <--> db
+    bot <-- "Gateway + REST" --> discord
+    webui -- "wake-up" --> redis[("Redis")]
+    redis --> bot
+    bot <-- "music (optional)" --> lavalink["Lavalink"]
+```
+
+The bot and the dashboard are separate containers that share one SQLite
+database. The dashboard never uses the bot's token. It writes settings and
+queued actions to the database, and the bot carries them out on Discord.
+Redis speeds up those hand-offs and holds cooldowns but is optional. Lavalink
+only runs if you enable music. Full explanation:
+**[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+
+**Tech stack:** Python 3.12, discord.py 2, FastAPI, Jinja2, SQLite (WAL),
+Redis 7, Lavalink 4 (Java 21), vanilla JavaScript and CSS (no frontend build
+step), Docker/Podman compose, GitHub Actions.
+
+---
+
+## Development & AI Assistance
+
+Reedmuhn Bot was developed with substantial assistance from Anthropic's Claude
+AI models, primarily Claude Sonnet 5.5 and Claude Opus 5.5.
+
+These models assisted with software architecture, implementation, debugging,
+code reviews, testing, documentation, and ongoing development.
+
+The project is maintained by Reedman27, who directs development, makes project
+decisions, reviews changes, and manages the hosted infrastructure.
+
+AI-assisted development is an important part of the project's workflow, with
+changes subject to testing and review.
+
+*Reedmuhn is an independent project. It is not affiliated with, sponsored by,
+or endorsed by Anthropic or Discord.*
+
+---
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Start with
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to run the tests and what a good PR
+looks like.
+
+## Bugs and support
+
+- **Found a bug or have an idea?** [Open an issue](https://github.com/Reedman27/Reedmuhn-bot/issues/new/choose).
+- **Security problem?** Don't post details publicly. See [SECURITY.md](.github/SECURITY.md).
+- Reedmuhn is a personal project maintained in spare time. Help is best-effort
+  and there's no support SLA, for the hosted instance or for self-hosted copies.
+
+## Project status
+
+Reedmuhn is actively developed and changes often. The test suite (about 1,000
+tests) runs before every image is published, and the latest engineering audit
+is in [AUDIT.md](AUDIT.md). It hasn't been through formal production testing
+against every Discord edge case. Back up your `data/` folder before updating
+a self-hosted copy.
+
+## License and credits
+
+Reedmuhn Bot is released under the [MIT License](LICENSE). © 2026 Reedman27.
+
+- Music engine derived from [Vocard](https://github.com/ChocoMeow/Vocard) by Vocard Development / ChocoMeow (MIT).
+- Audio by [Lavalink](https://github.com/lavalink-devs/Lavalink) (MIT) and its [youtube-source](https://github.com/lavalink-devs/youtube-source) plugin.
+- See [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).

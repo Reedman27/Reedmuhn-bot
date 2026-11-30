@@ -1,12 +1,15 @@
-# Deploying ReedMuhn with Podman on Fedora
+# Deploying Reedmuhn
 
 For a first-time, step-by-step install see `INSTALL.md`. This document is the
-operator reference: how the stack fits together, running it as a service,
-upgrades, backups, and what is and isn't production-ready.
+operator reference for a self-hosted copy: how the stack fits together,
+running it as a service, HTTPS, upgrades, backups, and what is and isn't
+production-ready.
 
-Tested assumptions: Fedora Linux 45, rootless Podman, `podman-compose`, the
-`docker-compose.yml` in this repo. Docker / `docker compose` also works with
-the same files (replace `podman-compose` with `docker compose`).
+Examples use **rootless Podman** (`podman-compose`, `podman ...`), the
+maintainer's setup. **Docker works with the same files**: replace
+`podman-compose` with `docker compose` and `podman` with `docker`;
+Docker-specific differences are noted where they exist. A fuller explanation
+of the components is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 1. Architecture
 
@@ -47,7 +50,7 @@ the same files (replace `podman-compose` with `docker compose`).
 ## 2. First deployment
 
 ```bash
-sudo dnf install -y podman podman-compose git openssl
+# install podman + podman-compose (or Docker) and git first - see INSTALL.md step 1
 git clone https://github.com/Reedman27/Reedmuhn-bot.git ~/Reedmuhn-bot
 cd ~/Reedmuhn-bot
 mkdir -p data/redis data/lavalink-plugins
@@ -82,7 +85,10 @@ podman logs --tail 50 mybot
 
 ## 3. Start automatically at boot
 
-Rootless containers stop when you log out and don't come back after a reboot
+**Docker:** `sudo systemctl enable --now docker` is enough - the Docker
+service restarts containers that have `restart: unless-stopped`.
+
+**Rootless Podman:** rootless containers stop when you log out and don't come back after a reboot
 unless you enable "lingering" and add a small systemd **user** service.
 
 ```bash
@@ -90,7 +96,7 @@ loginctl enable-linger "$USER"
 mkdir -p ~/.config/systemd/user
 cat > ~/.config/systemd/user/reedmuhn.service <<'EOF'
 [Unit]
-Description=ReedMuhn Discord bot (podman-compose)
+Description=Reedmuhn Discord bot (podman-compose)
 Wants=network-online.target
 After=network-online.target
 
@@ -120,11 +126,11 @@ Podman run the healthchecks (they use systemd user timers).
 
 Do **not** publish port 8490 to the internet over plain HTTP.
 
-**Tailscale Funnel** (simplest; gives a public HTTPS URL):
+**Tailscale Funnel** (simplest; gives a public HTTPS URL - this is how the
+hosted instance is published). Install Tailscale for your distribution from
+<https://tailscale.com/download/linux>, then:
 
 ```bash
-sudo dnf config-manager addrepo --from-repofile=https://pkgs.tailscale.com/stable/fedora/tailscale.repo
-sudo dnf install -y tailscale
 sudo systemctl enable --now tailscaled
 sudo tailscale up
 sudo tailscale funnel --bg 8490
@@ -171,7 +177,7 @@ Nightly at 04:17 via a user timer:
 ```bash
 cat > ~/.config/systemd/user/reedmuhn-backup.service <<'EOF'
 [Unit]
-Description=Back up the ReedMuhn database
+Description=Back up the Reedmuhn database
 
 [Service]
 Type=oneshot
@@ -182,7 +188,7 @@ ExecStartPost=/bin/sh -c 'ls -1t backups/bot-*.db | tail -n +15 | xargs -r rm --
 EOF
 cat > ~/.config/systemd/user/reedmuhn-backup.timer <<'EOF'
 [Unit]
-Description=Nightly ReedMuhn database backup
+Description=Nightly Reedmuhn database backup
 
 [Timer]
 OnCalendar=*-*-* 04:17:00
@@ -194,6 +200,10 @@ EOF
 systemctl --user daemon-reload
 systemctl --user enable --now reedmuhn-backup.timer
 ```
+
+With Docker, run the script as `CONTAINER_ENGINE=docker sh scripts/backup-db.sh`
+(and use `ExecStart=/usr/bin/env CONTAINER_ENGINE=docker /bin/sh scripts/backup-db.sh`
+in the timer, or a cron job).
 
 Copy `backups/` off the machine occasionally (USB disk, another host).
 Also keep a private copy of your `.env`.
