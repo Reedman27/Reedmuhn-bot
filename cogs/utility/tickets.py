@@ -84,6 +84,10 @@ class TicketPanelView(discord.ui.View):
 class Tickets(commands.Cog, name="Tickets"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        # Strong references to pending delete-after-delay tasks; asyncio only
+        # keeps weak ones, so an unreferenced sleeping task can be collected.
+        # (A durable scheduled event is the backstop either way.)
+        self._delete_tasks: set[asyncio.Task] = set()
         self.poll_ticket_close_requests.start()
         self.poll_ticket_panel_requests.start()
         self.bot.register_webui_wake("ticket_close", self.poll_ticket_close_requests)
@@ -92,6 +96,8 @@ class Tickets(commands.Cog, name="Tickets"):
     def cog_unload(self):
         self.poll_ticket_close_requests.cancel()
         self.poll_ticket_panel_requests.cancel()
+        for task in tuple(self._delete_tasks):
+            task.cancel()
 
     async def cog_load(self):
         self.bot.add_view(TicketCloseView(self.bot))
@@ -304,7 +310,9 @@ class Tickets(commands.Cog, name="Tickets"):
                 # Scheduled rather than awaited here so the close command/
                 # WebUI poll returns immediately instead of blocking on the
                 # delay - the actual deletion happens in the background.
-                asyncio.create_task(self._delete_ticket_channel(channel, delay, ticket_id))
+                task = asyncio.create_task(self._delete_ticket_channel(channel, delay, ticket_id))
+                self._delete_tasks.add(task)
+                task.add_done_callback(self._delete_tasks.discard)
             else:
                 try:
                     opener = guild.get_member(opener_id)

@@ -5,9 +5,10 @@ Ten minutes from zero to a protected, logged server.
 ## 1. Run it
 ```bash
 cp .env.example .env      # fill in DISCORD_TOKEN, DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI
-docker compose up -d
+mkdir -p data/redis data/lavalink-plugins
+podman-compose up -d --build      # Fedora/Podman (or: docker compose up -d --build)
 ```
-Music is optional: set `LAVALINK_PASSWORD` in `.env` (any long random string) and run `docker compose --profile music up -d` to add it. Without it the bot runs normally and the boot report shows music as off.
+Full Fedora walkthrough: [`INSTALL.md`](../INSTALL.md). Music is optional: set `LAVALINK_PASSWORD` in `.env` (any long random string) and run `podman-compose --profile music up -d` to add it. Without it the bot runs normally and the boot report shows music as off.
 
 The dashboard is on port 8490. Invite the bot with the OAuth2 URL from the Discord Developer Portal (scopes `bot` + `applications.commands`).
 

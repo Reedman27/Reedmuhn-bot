@@ -300,11 +300,18 @@ class YouTube(commands.Cog):
 
     @tasks.loop(minutes=CHECK_INTERVAL_MINUTES)
     async def check_feeds(self):
-        if self.session is None:
+        if self.session is None or self.session.closed:
             self.session = aiohttp.ClientSession()
 
+        # Guarded: an unhandled DB error here would stop this tasks.Loop for
+        # the rest of the process and silently end all YouTube alerts.
+        try:
+            watches = self.bot.db.all_youtube_watches()
+        except Exception:
+            logger.exception("failed to list youtube watches")
+            return
         for (guild_id, yt_channel_id, announce_channel_id, last_video_id, _channel_name, role_id,
-             notify_videos, notify_lives, live_announce_channel_id) in self.bot.db.all_youtube_watches():
+             notify_videos, notify_lives, live_announce_channel_id) in watches:
             try:
                 await self._check_one(
                     guild_id, yt_channel_id, announce_channel_id, last_video_id,

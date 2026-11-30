@@ -61,166 +61,85 @@ tests/              bot tests + requirements.txt for running them (dashboard tes
 docs/               QUICKSTART, CHANGELOG, THIRD_PARTY_NOTICES, licenses/, screenshots/
 ```
 
-Run the tests with `pip install -r tests/requirements.txt`, then `pytest tests`
-and `cd webui && pytest tests`.
+## 📚 Documentation
+
+| Document | For |
+|---|---|
+| [INSTALL.md](INSTALL.md) | Step-by-step install on a fresh Fedora machine with Podman (beginner friendly) |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Running it as a service, HTTPS access, upgrades, backups, production readiness |
+| [CONFIGURATION.md](CONFIGURATION.md) | Every `.env` setting, what it does, defaults |
+| [AUDIT.md](AUDIT.md) | Latest code audit: findings, fixes, test results, known limitations |
+| [docs/QUICKSTART.md](docs/QUICKSTART.md) | First things to configure on the dashboard |
+
+## 🧪 Tests
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt -r webui/requirements.txt -r tests/requirements.txt
+.venv/bin/python -m pytest tests          # bot
+.venv/bin/python -m pytest webui/tests    # dashboard
+```
 
 ---
 
-# 🐳 Installation
+# 🐳 Installation (quick version)
 
-ReedMuhn can be deployed in two ways.
+Full walkthrough: **[INSTALL.md](INSTALL.md)**. You need a Discord application
+(bot token, OAuth2 client ID/secret, a redirect URL, and all three privileged
+gateway intents enabled - see INSTALL.md step 3).
 
-### Recommended
-
-**Docker Hub** — pull the pre-built image and run it with Docker Compose.
-
-### For developers
-
-**GitHub** — clone the source code and build the image yourself.
-
----
-
-# 🐳 Option 1 — Docker Hub
-
-This is the easiest way to run ReedMuhn.
-
-### Requirements
-
-- Docker
-- Docker Compose
-- A Discord bot application
-
-### 1. Download the Compose configuration
-
-Download the `docker-compose.yml` from this repository.
-
-Or clone only the repository files if preferred.
-
-### 2. Configure `.env`
-
-Create a `.env` file next to `docker-compose.yml`:
-
-```dotenv
-DISCORD_TOKEN=your_discord_bot_token
-# Create OAuth2 credentials in the Discord Developer Portal.
-DISCORD_CLIENT_ID=your_application_client_id
-DISCORD_CLIENT_SECRET=your_application_client_secret
-# Must exactly match a Redirect URI configured in the Developer Portal.
-DISCORD_REDIRECT_URI=https://YOUR-TAILSCALE-FUNNEL-DOMAIN/auth/discord/callback
-WEBUI_HTTPS_ONLY=1
-DEV_GUILD_ID=
-# Optional (music only): shared secret between the bot and Lavalink, generate with `openssl rand -hex 32`.
-# Leave blank to run without music. To start the bundled Lavalink: docker compose --profile music up -d
-LAVALINK_PASSWORD=
-```
-
-Never share your Discord bot token or OAuth client secret.
-
-In the Discord Developer Portal, open your bot application's **OAuth2** settings and add the exact `DISCORD_REDIRECT_URI` above under Redirects. The dashboard requests only `identify` and `guilds`. After sign-in, it lists a server only when (1) the bot is installed there and (2) the signed-in Discord user owns that server or has **Manage Server** / **Administrator** permission. This is checked against Discord's guild membership API for every guild-scoped page; changing the URL to another server ID does not bypass it.
-
-For Tailscale Funnel, point the HTTPS Funnel hostname at the WebUI's local port `8490`, use that public HTTPS hostname in `DISCORD_REDIRECT_URI`, and keep `WEBUI_HTTPS_ONLY=1`. Do not publish port 8490 directly to the public internet. Anyone can install the bot in multiple servers; dashboard access remains per Discord account and per server.
-
-### 3. Pull the image
+### Fedora / Podman
 
 ```bash
-docker pull reedman27/reedmuhn-bot:latest
-```
-
-### 4. Start ReedMuhn
-
-```bash
-docker compose up -d
-```
-
-Check the containers:
-
-```bash
-docker compose ps
-```
-
-View logs:
-
-```bash
-docker compose logs -f discord-bot
-```
-
-The dashboard is normally available at `http://YOUR-SERVER-IP:8490` on your trusted LAN. For remote access, use Tailscale Serve/Funnel or another HTTPS reverse proxy and set `WEBUI_HTTPS_ONLY=1`. The OAuth redirect URI must use the exact external HTTPS URL and end in `/auth/discord/callback`. Do not expose the dashboard over plain HTTP to the public internet.
-
----
-
-# 🛠️ Option 2 — Build from GitHub
-
-Use this method if you want to modify the source code or build the image yourself.
-
-### 1. Clone the repository
-
-```bash
+sudo dnf install -y podman podman-compose git openssl
 git clone https://github.com/Reedman27/Reedmuhn-bot.git
 cd Reedmuhn-bot
+mkdir -p data/redis data/lavalink-plugins
+cp .env.example .env && chmod 600 .env
+nano .env        # DISCORD_TOKEN, DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI
+podman-compose build
+podman-compose up -d
+podman logs -f mybot
 ```
 
-### 2. Configure `.env`
+### Docker
 
-```bash
-cp .env.example .env
-```
+The same files work with Docker: `docker compose up -d --build`.
 
-Edit `.env` and add your Discord bot token and dashboard password.
+### Pre-built images
 
-### 3. Build and start
+`podman-compose pull && podman-compose up -d` (or `docker compose pull && docker compose up -d`)
+uses the images published from `main` to Docker Hub instead of building.
 
-```bash
-docker compose up -d --build
-```
+Dashboard login is **Discord OAuth2** - there is no dashboard password in
+production. In the Developer Portal add the exact `DISCORD_REDIRECT_URI` under
+OAuth2 → Redirects. The dashboard requests only `identify` and `guilds` and lists
+a server only when (1) the bot is installed there and (2) you own it or have
+**Manage Server** / **Administrator** there; this is re-checked against Discord
+for every page, so changing the server ID in the URL doesn't bypass it.
 
-Check the containers:
-
-```bash
-docker compose ps
-```
-
-View logs:
-
-```bash
-docker compose logs -f discord-bot
-```
+For remote access use Tailscale Funnel or another HTTPS reverse proxy, set
+`WEBUI_HTTPS_ONLY=1`, and don't publish port 8490 to the internet over plain
+HTTP (see [DEPLOYMENT.md](DEPLOYMENT.md#4-remote-access-https)).
 
 ---
 
 # 🔄 Updating
 
-## Docker Hub installation
-
-Pull the newest image:
-
 ```bash
-docker compose pull
-docker compose up -d
-```
-
-Or explicitly:
-
-```bash
-docker pull reedman27/reedmuhn-bot:latest
-docker compose up -d
-```
-
-## GitHub installation
-
-Pull the newest source code and rebuild:
-
-```bash
+sh scripts/backup-db.sh                 # back up the database first
 git pull
-docker compose up -d --build
+podman-compose build && podman-compose up -d
 ```
+
+With pre-built images: `podman-compose pull && podman-compose up -d`.
 
 ### 💾 Your data
 
-ReedMuhn stores persistent data in the `data/` directory.
-
-**Do not delete the `data/` directory when updating.**
-
-Your database, settings, logs, and other persistent data will survive container updates.
+ReedMuhn stores persistent data in the `data/` directory - mainly
+`data/bot.db`. **Do not delete `data/` when updating.** The schema upgrades
+itself on start. Back it up with `scripts/backup-db.sh` (safe while running);
+see [DEPLOYMENT.md](DEPLOYMENT.md#6-backups) for nightly backups and restore.
 
 ---
 
@@ -310,7 +229,7 @@ container's logs for errors like `AllClientsFailedException`, `Sign in to
 confirm you're not a bot`, or `No supported audio streams available`:
 
 ```bash
-podman logs mybot-lavalink        # or: docker compose logs lavalink
+podman logs mybot-lavalink        # or: docker logs mybot-lavalink
 ```
 
 That's this issue, not a bug in ReedMuhn's own code. Fixes, roughly in order
@@ -392,8 +311,9 @@ compose network (never published to the host). There's nothing to configure;
 `REDIS_URL` is set for you.
 
 Redis is optional at the code level: if it is unavailable, cooldowns and
-rate-limit state fall back to memory and WebUI actions remain safe because
-their SQLite queues are the source of truth. When Redis is available, the
+rate-limit state fall back to memory (reset on restart) and WebUI actions
+remain safe because their SQLite queues are the source of truth. The bot and
+dashboard reconnect to Redis automatically when it comes back. When Redis is available, the
 WebUI publishes a small `webui:wake` notification after queueing an action, and
 the bot immediately wakes the matching worker instead of waiting for its next
 poll interval. The normal SQLite polling loop remains in place as the reliable

@@ -6,21 +6,72 @@ model, and API key in the WebUI. Credentials stay in the same private SQLite
 database as the rest of the self-hosted configuration and are never echoed in
 Discord responses or logs.
 """
+import ipaddress
 import logging
+import os
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.safe_feed import PublicOnlyResolver
 from core.utils import manager_or_permission, toggleable
 
 logger = logging.getLogger("ai")
 
 MAX_PROMPT = 4000
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
+
+_PRIVATE_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
+
+
+def private_ai_urls_allowed() -> bool:
+    """Operator opt-in (env AI_ALLOW_PRIVATE_URLS=1) for LAN/localhost AI
+    servers such as a self-hosted Ollama.
+
+    Off by default because the AI base URL is set per server on the
+    dashboard by that server's admins - and anyone can invite the bot. Without
+    this guard any server admin could make the bot send requests to the
+    compose network (redis, lavalink, webui) or the host's LAN.
+    """
+    return os.environ.get("AI_ALLOW_PRIVATE_URLS", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def validate_ai_url(base_url: str, allow_private: bool) -> str:
+    """Return the chat-completions URL for base_url, or raise ValueError."""
+    url = _chat_url(base_url or "")
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - raises ValueError on a malformed port
+    except ValueError as exc:
+        raise ValueError("The AI base URL is not a valid URL.") from exc
+    if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
+        raise ValueError("The AI base URL must start with http:// or https://.")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("Put the API key in the API key field, not in the base URL.")
+    if allow_private:
+        return url
+    host = parts.hostname.rstrip(".").lower()
+    if host == "localhost" or host.endswith(_PRIVATE_HOST_SUFFIXES) or "." not in host and ":" not in host:
+        raise ValueError(_PRIVATE_URL_MESSAGE)
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return url  # hostname: checked again by PublicOnlyResolver at connect time
+    if not address.is_global:
+        raise ValueError(_PRIVATE_URL_MESSAGE)
+    return url
+
+
+_PRIVATE_URL_MESSAGE = (
+    "The AI base URL points at a private/local network address, which this bot "
+    "doesn't allow by default. The bot operator can enable it with "
+    "AI_ALLOW_PRIVATE_URLS=1 (for a self-hosted model such as Ollama)."
+)
 
 
 def _chat_url(base_url: str) -> str:
@@ -52,11 +103,16 @@ class AI(commands.Cog):
         self.rate_limits: dict[tuple[int, int], list[float]] = {}
         self._indexed_guilds: set[int] = set()
 
-    async def cog_load(self):
-        self.session = aiohttp.ClientSession(
+    def _make_session(self) -> aiohttp.ClientSession:
+        connector = None if private_ai_urls_allowed() else aiohttp.TCPConnector(resolver=PublicOnlyResolver())
+        return aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=45),
             headers={"User-Agent": "ReedMuhn-Bot/1.0"},
+            connector=connector,
         )
+
+    async def cog_load(self):
+        self.session = self._make_session()
         # SQLite is deliberately initialized by Db before cogs load. This
         # keeps the AI index on the same database as the rest of the bot,
         # including on a brand-new deployment with no existing bot.db.
@@ -238,9 +294,17 @@ class AI(commands.Cog):
             headers["Authorization"] = f"Bearer {cfg['api_key']}"
 
         try:
-            if self.session is None:
-                self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=45))
-            async with self.session.post(_chat_url(cfg["base_url"]), json=payload, headers=headers) as resp:
+            chat_url = validate_ai_url(cfg["base_url"], private_ai_urls_allowed())
+        except ValueError as exc:
+            await interaction.followup.send(str(exc))
+            return
+
+        try:
+            if self.session is None or self.session.closed:
+                self.session = self._make_session()
+            # allow_redirects=False: a redirect to a literal IP would bypass
+            # the public-only resolver, and real AI APIs don't redirect POSTs.
+            async with self.session.post(chat_url, json=payload, headers=headers, allow_redirects=False) as resp:
                 if resp.status >= 400:
                     # The status code alone doesn't say *why* the provider
                     # rejected it (bad key vs bad model vs bad URL all look
@@ -263,7 +327,13 @@ class AI(commands.Cog):
                     logger.warning("AI provider returned non-JSON data for guild %s", interaction.guild.id)
                     await interaction.followup.send("The AI provider returned an unexpected response.")
                     return
-        except (aiohttp.ClientError, TimeoutError):
+        except (aiohttp.ClientError, OSError) as exc:  # OSError includes TimeoutError
+            # PublicOnlyResolver refuses hostnames that resolve to a private
+            # address; aiohttp wraps that in ClientConnectorError but keeps
+            # the resolver's message.
+            if "non-public" in str(exc):
+                await interaction.followup.send(_PRIVATE_URL_MESSAGE)
+                return
             logger.warning("AI provider request failed for guild %s", interaction.guild.id)
             await interaction.followup.send("I couldn't reach the configured AI provider right now.")
             return

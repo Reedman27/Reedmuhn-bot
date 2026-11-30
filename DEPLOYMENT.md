@@ -1,0 +1,253 @@
+# Deploying ReedMuhn with Podman on Fedora
+
+For a first-time, step-by-step install see `INSTALL.md`. This document is the
+operator reference: how the stack fits together, running it as a service,
+upgrades, backups, and what is and isn't production-ready.
+
+Tested assumptions: Fedora Linux 45, rootless Podman, `podman-compose`, the
+`docker-compose.yml` in this repo. Docker / `docker compose` also works with
+the same files (replace `podman-compose` with `docker compose`).
+
+## 1. Architecture
+
+```
+                 Discord gateway + REST
+                          ▲
+                          │ (outbound only)
+   ┌──────────────────────┴───────┐        ┌───────────────────────┐
+   │ mybot  (bot.py, discord.py)  │◀──────▶│ mybot-lavalink :2333  │  music profile only
+   │  • 37 feature cogs           │  ws    │  (Java 21, Lavalink 4)│  internal network
+   │  • scheduler, queue workers  │        └───────────────────────┘
+   └──────┬───────────────▲───────┘
+          │ SQLite (WAL)  │ Redis pub/sub "webui:wake" + cooldowns
+          ▼               │
+   ./data/bot.db   ┌──────┴─────────────┐
+          ▲        │ mybot-redis :6379  │  internal network only
+          │        └──────▲─────────────┘
+   ┌──────┴───────────────┴───────┐
+   │ mybot-webui (FastAPI) :8080  │──▶ published as host port 8490
+   │  Discord OAuth2 login        │
+   └──────────────────────────────┘
+```
+
+* **SQLite is the source of truth.** The bot and dashboard share
+  `./data/bot.db`. The dashboard has no Discord connection: it writes
+  requests into queue tables, the bot executes them.
+* **Redis is an accelerator, not a dependency.** It stores cooldowns /
+  rate limits and carries a "wake up" signal so dashboard actions run
+  instantly instead of on the next 2-second poll. If Redis is down, the bot
+  uses in-memory cooldowns (reset on restart) and polling; it reconnects
+  automatically (retries every 30 s).
+* **Lavalink is optional.** Without `LAVALINK_PASSWORD` the music cog is off.
+  The bot reconnects to Lavalink forever with backoff, so start order
+  doesn't matter.
+* Only the dashboard is published to the host. Redis and Lavalink are on the
+  internal compose network only.
+
+## 2. First deployment
+
+```bash
+sudo dnf install -y podman podman-compose git openssl
+git clone https://github.com/Reedman27/Reedmuhn-bot.git ~/Reedmuhn-bot
+cd ~/Reedmuhn-bot
+mkdir -p data/redis data/lavalink-plugins
+cp .env.example .env && chmod 600 .env && nano .env    # see CONFIGURATION.md
+```
+
+Without music:
+
+```bash
+podman-compose build
+podman-compose up -d
+```
+
+With music:
+
+```bash
+echo "LAVALINK_PASSWORD=$(openssl rand -hex 24)" >> .env   # once
+podman unshare chown 322:322 data/lavalink-plugins          # once
+podman-compose --profile music build
+podman-compose --profile music up -d
+```
+
+Verify:
+
+```bash
+podman ps --format "table {{.Names}}\t{{.Status}}"
+podman healthcheck run mybot-webui && echo webui-healthy
+podman exec mybot-redis redis-cli ping
+curl -s http://127.0.0.1:8490/healthz; echo
+podman logs --tail 50 mybot
+```
+
+## 3. Start automatically at boot
+
+Rootless containers stop when you log out and don't come back after a reboot
+unless you enable "lingering" and add a small systemd **user** service.
+
+```bash
+loginctl enable-linger "$USER"
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/reedmuhn.service <<'EOF'
+[Unit]
+Description=ReedMuhn Discord bot (podman-compose)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=%h/Reedmuhn-bot
+# Remove "--profile music" on both lines if you don't use music.
+ExecStart=/usr/bin/podman-compose --profile music up -d
+ExecStop=/usr/bin/podman-compose --profile music stop
+TimeoutStartSec=600
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now reedmuhn.service
+systemctl --user status reedmuhn.service --no-pager
+```
+
+`restart: unless-stopped` in the compose file restarts a crashed container;
+the service above brings the stack up after a reboot. Lingering also lets
+Podman run the healthchecks (they use systemd user timers).
+
+## 4. Remote access (HTTPS)
+
+Do **not** publish port 8490 to the internet over plain HTTP.
+
+**Tailscale Funnel** (simplest; gives a public HTTPS URL):
+
+```bash
+sudo dnf config-manager addrepo --from-repofile=https://pkgs.tailscale.com/stable/fedora/tailscale.repo
+sudo dnf install -y tailscale
+sudo systemctl enable --now tailscaled
+sudo tailscale up
+sudo tailscale funnel --bg 8490
+tailscale funnel status          # shows https://<machine>.<tailnet>.ts.net
+```
+
+Then in `.env`:
+
+```dotenv
+DISCORD_REDIRECT_URI=https://<machine>.<tailnet>.ts.net/auth/discord/callback
+WEBUI_HTTPS_ONLY=1
+WEBUI_TRUST_PROXY=1
+WEBUI_BIND_ADDRESS=127.0.0.1
+```
+
+Add the same redirect URL in the Developer Portal (OAuth2 → Redirects), then
+`podman-compose up -d` to apply. Any other HTTPS reverse proxy (Caddy,
+nginx) works the same way: proxy to `127.0.0.1:8490`.
+
+## 5. Logs
+
+```bash
+podman logs -f mybot             # bot
+podman logs -f mybot-webui       # dashboard
+podman logs -f mybot-lavalink    # music server (YouTube errors show up here)
+podman unshare tail -n 100 data/logs/errors.log   # persistent, rotated, secrets redacted
+```
+
+The bot also records audit events (commands, moderation, dashboard actions)
+in the database; they're visible on the dashboard.
+
+## 6. Backups
+
+Only `data/bot.db` matters (everything else is recreated). Make a consistent
+online copy - the bot can keep running:
+
+```bash
+cd ~/Reedmuhn-bot
+sh scripts/backup-db.sh                 # writes ./backups/bot-YYYYmmdd-HHMMSS.db
+```
+
+Nightly at 04:17 via a user timer:
+
+```bash
+cat > ~/.config/systemd/user/reedmuhn-backup.service <<'EOF'
+[Unit]
+Description=Back up the ReedMuhn database
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Reedmuhn-bot
+ExecStart=/bin/sh scripts/backup-db.sh
+# keep the newest 14 backups
+ExecStartPost=/bin/sh -c 'ls -1t backups/bot-*.db | tail -n +15 | xargs -r rm --'
+EOF
+cat > ~/.config/systemd/user/reedmuhn-backup.timer <<'EOF'
+[Unit]
+Description=Nightly ReedMuhn database backup
+
+[Timer]
+OnCalendar=*-*-* 04:17:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now reedmuhn-backup.timer
+```
+
+Copy `backups/` off the machine occasionally (USB disk, another host).
+Also keep a private copy of your `.env`.
+
+### Restore
+
+```bash
+cd ~/Reedmuhn-bot
+podman-compose --profile music stop
+sh scripts/backup-db.sh || true     # safety copy of the current state, if the bot still runs
+podman unshare sh -c 'cp backups/bot-YYYYmmdd-HHMMSS.db data/bot.db && rm -f data/bot.db-wal data/bot.db-shm'
+podman-compose --profile music up -d
+```
+
+## 7. Upgrading
+
+```bash
+cd ~/Reedmuhn-bot
+sh scripts/backup-db.sh                       # always back up first
+git pull
+podman-compose --profile music build
+podman-compose --profile music up -d          # recreates changed containers
+podman logs --tail 50 mybot                   # check "Cogs: ... loaded"
+```
+
+The database schema upgrades itself on start (new tables/columns are added;
+nothing is dropped). To roll back: `git checkout <previous-commit>`, rebuild,
+and restore the backup you took if the new version changed data.
+
+Using published images instead of building: `podman-compose pull && podman-compose up -d`.
+
+## 8. Shutdown behaviour
+
+`podman-compose stop` sends SIGTERM. The bot records a shutdown event,
+cancels its background loops, disconnects music players, closes Redis and
+Lavalink connections and exits (grace period 30 s). The dashboard (uvicorn)
+handles SIGTERM itself. SQLite in WAL mode is crash-safe even on a hard kill.
+
+## 9. Production readiness - honest assessment
+
+| Area | Status |
+|---|---|
+| Container config, restart policy, persistent volume | ✅ Ready |
+| Graceful shutdown | ✅ Fixed in this audit (previously SIGKILLed after timeout) |
+| Healthchecks | ✅ All four services (bot = Discord heartbeat, webui = `/healthz`, redis = `PING`, lavalink = port) |
+| Podman compatibility | ✅ Fixed (fully-qualified image names); SELinux labels (`:z`/`:Z`) present |
+| Secrets handling | ✅ `.env` only, never baked into images, redacted from logs |
+| Backups | ✅ Script + timer above (manual setup) |
+| Dashboard auth | ✅ Discord OAuth, CSRF, per-server permission re-checks |
+| Single-host design | ⚠️ One bot process, one SQLite file. Fine for a hobby/community bot on one machine; not designed for sharding or multiple replicas. |
+| Unhealthy ≠ restart | ⚠️ Podman marks a container unhealthy but compose can't express "restart on unhealthy". A crash still restarts it. |
+| Live Discord / Lavalink testing | ⚠️ Not performed in this audit (no credentials or Lavalink available). See `AUDIT.md`. |
+| Lavalink image download | ⚠️ `lavalink/Dockerfile` downloads `Lavalink.jar` from GitHub without a checksum. |
+
+Verdict: **ready for a self-hosted single-server deployment** once you have
+done one live smoke test (log in, run a few commands, one dashboard action,
+music if used).

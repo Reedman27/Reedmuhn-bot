@@ -24,7 +24,8 @@ PARAM_RE = re.compile(r"\{[^}]+\}")
 FORM_RE = re.compile(r"<form\b[^>]*>", re.IGNORECASE)
 POST_FORM_RE = re.compile(r"<form\b[^>]*\bmethod\s*=\s*[\"']?post\b[^>]*>", re.IGNORECASE)
 
-PUBLIC_GET_PATHS = {"/login"}
+# /healthz is the container liveness probe; see test_healthz_is_minimal below.
+PUBLIC_GET_PATHS = {"/login", "/healthz"}
 
 
 def _routes(method: str):
@@ -286,3 +287,12 @@ def test_dashboard_action_log_still_records_authenticated_posts(authed_client, a
     after = app_module.db.list_webui_action_log(1000)
     assert len(after) == before + 1
     assert after[0][3] == "POST" and after[0][4] == "/switch-guild"
+
+
+def test_healthz_is_minimal(anon_client):
+    """The only unauthenticated non-login route: plain "ok", no session
+    cookie, no guild/config data."""
+    resp = anon_client.get("/healthz")
+    assert resp.status_code == 200
+    assert resp.text == "ok"
+    assert "session=" not in resp.headers.get("set-cookie", "")

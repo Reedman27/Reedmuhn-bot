@@ -723,16 +723,24 @@ class Player(VoiceProtocol):
                 self._validate_time(raw_tracks, start_time, end_time)
                 position = self.queue.put_at_front(raw_tracks) if at_front else self.queue.put(raw_tracks)
                 tracks.append(raw_tracks)
-                
-        finally:
-            if tracks:
-                if self.channel.members and len([m for m in self.channel.members if not m.bot]) > 0:
-                    self._cancel_inactive_cleanup_timer()
-                if self.is_ipc_connected:
-                    await self.send_ws({"op": "addTrack", "tracks": [track.track_id for track in tracks], "position": -1 if is_list else position}, tracks[0].requester)
 
-                self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) has been added {len(tracks)} tracks into the queue.")
-                return len(tracks) if is_list else position
+        except Exception:
+            # Partial success (e.g. the queue filled up halfway through a
+            # playlist) still reports what was queued, as before. Nothing
+            # queued -> the error propagates to the caller. This used to be a
+            # `return` inside `finally`, which also swallowed cancellation and
+            # triggers a SyntaxWarning on Python 3.14+.
+            if not tracks:
+                raise
+
+        if tracks:
+            if self.channel.members and len([m for m in self.channel.members if not m.bot]) > 0:
+                self._cancel_inactive_cleanup_timer()
+            if self.is_ipc_connected:
+                await self.send_ws({"op": "addTrack", "tracks": [track.track_id for track in tracks], "position": -1 if is_list else position}, tracks[0].requester)
+
+            self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) has been added {len(tracks)} tracks into the queue.")
+            return len(tracks) if is_list else position
     
     async def remove_track(self, index: int, index2: int = None, remove_target: Member = None, requester: Member = None) -> Dict[int, Track]:
         """Removes one or more tracks from the queue."""

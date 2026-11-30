@@ -23,4 +23,10 @@ RUN useradd --create-home --shell /usr/sbin/nologin appuser \
 # a root-owned one, or a leftover UID from before this image added a
 # non-root user), which would otherwise make every write inside it - bot.db,
 # logs/ - fail with PermissionError and crash-loop the container.
-CMD chown -R appuser:appuser /app/data && exec gosu appuser python bot.py
+#
+# Only the files this app owns are touched. ./data also holds redis/ and
+# lavalink-plugins/, which belong to those containers' own users; the old
+# recursive `chown -R /app/data` re-owned them on every start and could break
+# Redis AOF rewrites and Lavalink plugin downloads.
+STOPSIGNAL SIGTERM
+CMD ["sh", "-c", "chown appuser:appuser /app/data && find /app/data -maxdepth 1 -type f \\( -name 'bot.db*' -o -name webui_secret_key \\) -exec chown appuser:appuser {} + && { [ ! -d /app/data/logs ] || chown -R appuser:appuser /app/data/logs; } && exec gosu appuser python bot.py"]

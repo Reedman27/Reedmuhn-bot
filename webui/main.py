@@ -125,7 +125,7 @@ async def security_headers_and_origin_check(request: Request, call_next):
     # every rendered HTML POST form below, so templates do not need to duplicate
     # security-sensitive boilerplate. Non-form clients may use X-CSRF-Token.
     state_changing = request.method in {"POST", "PUT", "PATCH", "DELETE"}
-    if request.method == "GET" and not request.url.path.startswith("/static/"):
+    if request.method == "GET" and not request.url.path.startswith("/static/") and request.url.path != "/healthz":
         request.session.setdefault("_csrf_token", secrets.token_urlsafe(32))
 
     def reject_request(message: str, status_code: int = 403):
@@ -666,6 +666,22 @@ def render(request: Request, page: str, guild_id: int, active: str, **extra):
             **extra,
         }
     )
+
+
+# ---- health ----
+
+@app.get("/healthz")
+async def healthz():
+    """Unauthenticated liveness probe for the container healthcheck.
+
+    Returns only "ok"/"db error" - no configuration or guild data. Checks
+    that the shared SQLite database still answers a trivial query.
+    """
+    try:
+        db.conn.execute("SELECT 1").fetchone()
+    except Exception:
+        return PlainTextResponse("db error", status_code=503)
+    return PlainTextResponse("ok")
 
 
 # ---- auth ----

@@ -281,8 +281,19 @@ class Node:
 
             self._task = self._bot.loop.create_task(self._listen())
             self._available = True
-            self._info = NodeInfo(await self.send(RequestMethod.GET, query="info"))
-            
+            try:
+                self._info = NodeInfo(await self.send(RequestMethod.GET, query="info"))
+            except BaseException:
+                # The websocket opened but the REST handshake failed. Don't
+                # leave the node marked available with a half-open socket -
+                # that also stopped _listen()'s reconnect loop from running.
+                self._available = False
+                if self._task is not None:
+                    self._task.cancel()
+                if self._websocket is not None and not self._websocket.closed:
+                    await self._websocket.close()
+                raise
+
             self._logger.info(f"Node [{self._identifier}] is connected!")
         
         except aiohttp.ClientConnectorError:
@@ -303,6 +314,27 @@ class Node:
 
         return self
               
+    async def close_resources(self, *, close_session: bool = True) -> None:
+        """Release everything this node holds without touching players.
+
+        Used for a node that never joined the pool and on cog unload. Safe to
+        call more than once and on a node that never connected.
+        """
+        self._available = False
+        try:
+            self._bot.remove_listener(self._update_handler, "on_socket_response")
+        except Exception:
+            pass
+        if self._task is not None and self._task is not asyncio.current_task():
+            self._task.cancel()
+        if self._websocket is not None and not self._websocket.closed:
+            try:
+                await self._websocket.close()
+            except Exception:
+                pass
+        if close_session and self._session is not None and not self._session.closed:
+            await self._session.close()
+
     async def disconnect(self, remove_from_pool: bool = False) -> None:
         """Disconnects a connected Lavalink node and removes it from the node pool.
            This also destroys any players connected to the node.
@@ -501,6 +533,14 @@ class NodePool:
             session=session, resume_key=resume_key, logger=logger
         )
 
-        await node.connect()
+        try:
+            await node.connect()
+        except BaseException:
+            # A failed node is never added to the pool, so nothing else will
+            # ever clean it up. Without this every failed retry (the music
+            # supervisor retries forever while Lavalink is down) leaked an
+            # aiohttp ClientSession and a bot listener holding the Node.
+            await node.close_resources(close_session=session is None)
+            raise
         cls._nodes[node._identifier] = node
         return node
