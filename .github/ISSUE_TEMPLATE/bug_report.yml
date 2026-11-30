@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in Reedmuhn doesn't work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Never paste tokens, client secrets, your `.env`, passwords or database files.**
+        Security vulnerabilities: please follow SECURITY.md instead of opening a public issue.
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Where are you using Reedmuhn?
+      options:
+        - Hosted instance (serverhat.tail973a97.ts.net)
+        - Self-hosted with Docker
+        - Self-hosted with Podman
+        - Running from source (development)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Self-hosted only - the git commit (`git rev-parse --short HEAD`) or the date you last pulled the images.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Discord bot / slash command
+        - Dashboard
+        - Sign-in (Discord OAuth2)
+        - Music / Lavalink
+        - Installation / containers
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Include the command or dashboard page.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: e.g. `docker logs --tail 100 mybot` or `podman logs --tail 100 mybot-webui`. Remove anything private.
+      render: text

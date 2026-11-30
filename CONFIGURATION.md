@@ -1,4 +1,4 @@
-# ReedMuhn Configuration Reference
+# Reedmuhn configuration reference
 
 All configuration lives in **one file: `.env`**, next to `docker-compose.yml`.
 `podman-compose` / `docker compose` read it and pass each value into the right
@@ -16,7 +16,7 @@ nano .env               # or any editor
 After changing `.env`, re-create the containers so they see the new values:
 
 ```bash
-podman-compose up -d            # add --profile music if you use music
+docker compose up -d            # or: podman-compose up -d   (add --profile music if you use music)
 ```
 
 Legend: **Required** = the stack refuses to start without it.

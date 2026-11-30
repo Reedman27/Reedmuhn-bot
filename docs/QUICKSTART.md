@@ -1,4 +1,4 @@
-# ReedMuhn Quickstart
+# Reedmuhn quickstart
 
 Ten minutes from zero to a protected, logged server.
 
@@ -22,10 +22,10 @@ Sign in with Discord, pick your server, open **Dashboard Access** (Moderation & 
 - **You and staff:** add each moderator as **Staff**. They get a trimmed menu: Dashboard, Search, Moderation, Moderation Queue, Reports, Tickets, Modmail, Suggestions, Staff Activity, Quickstart. They can act on cases, warnings, reports and tickets, but can't change settings.
 - **Trusted admins:** add as **Full**. They see everything except Dashboard Access.
 
-By default (nothing changed) the owner, Administrators and anyone with Manage Server get full access. Only the owner and Administrators can edit the access list.
+By default (nothing changed) the owner, Administrators and anyone with Manage Server get full access, and all of them can edit the access list. Once you switch to *Only the owner and the people below*, only the owner (and the people you list, at the level you give them) get in, and only the owner can edit the list. Sign-in details: [AUTHENTICATION.md](AUTHENTICATION.md).
 
 ## 4. Turn on the essentials
-1. **Logging** - auto-create the log channels.
+1. **Logging** - auto-create the log channels. They're private and named with a `🔒┊` prefix (`🔒┊message-logs`, `🔒┊member-logs`, ...); unprefixed channels from older versions are reused and renamed when Discord allows it, and channels you picked yourself are left alone.
 2. **AutoMod**, **Raid Detection**, **Anti-Nuke** - pick your thresholds.
 3. **Welcome & Roles**, **Verification** - greet and gate new members.
 4. **Temporary Voice** (optional) - pick hub channels, then choose what each room's creator can do inside their own room, whether they get a temporary role, and where creations are logged. Members can read the setup with `/voicehub perms`.
