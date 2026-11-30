@@ -166,6 +166,14 @@ class Music(commands.Cog, name="Music"):
                     await player.destroy()
                 except Exception:
                     logger.exception("Failed to destroy music player during unload")
+        # Close each node's websocket/HTTP session too - clearing the dict
+        # alone left them open (unclosed-session warnings on every shutdown,
+        # and a leaked connection on every music cog reload).
+        for node in list(NodePool._nodes.values()):
+            try:
+                await node.close_resources()
+            except Exception:
+                logger.exception("Failed to close Lavalink node during unload")
         NodePool._nodes.clear()
 
     async def _node_supervisor(self):

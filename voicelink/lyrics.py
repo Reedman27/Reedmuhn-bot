@@ -191,8 +191,12 @@ class A_ZLyrics(LyricsPlatform):
         return (match/ len1 + match / len2 + (match - t + 1) / match)/ 3.0
 
     def htmlFindAll(self, page) -> list:
+        # bs4 was used here without ever being imported, so the A-Z Lyrics
+        # provider always failed with NameError. Imported lazily because only
+        # this provider needs it.
+        import bs4
         soup = bs4.BeautifulSoup(page, "html.parser")
-        return soup.findAll
+        return soup.find_all
 
     def clearText(self, text: str) -> str:
         if text.startswith("\n\n"):

@@ -64,17 +64,6 @@ class IPCClient:
                 self._bot.loop.create_task(process_methods(self, self._bot, msg.json()))
 
     async def send(self, data: dict):
-        if self.is_connected:
-            try:
-                await self._websocket.send_json(data)
-                self._logger.debug(f"Send Message: {data}")
-            except ConnectionResetError as _:
-                await self.disconnect()
-                await self.connect()
-                await self._websocket.send_json(data)
-                self._logger.debug(f"Send Message: {data}")
-
-    async def send(self, data: dict):
         # Check if the websocket is still open
         if self.is_connected:
             try:

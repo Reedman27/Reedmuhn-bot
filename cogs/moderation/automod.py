@@ -396,6 +396,10 @@ class AutoMod(commands.Cog):
         await interaction.response.send_message("GIF blocklist is empty." if not rows else "\n".join(f"• `{x}`" for x,_ in rows))
 
     @automod.command(name="status", description="Show current automod settings")
+    # Staff-only and ephemeral, like every other /automod command: the exact
+    # spam/mention/caps thresholds tell a would-be spammer how to stay just
+    # under them, so they shouldn't be readable (or posted publicly) by anyone.
+    @manager_or_permission("manage_guild")
     async def automod_status(self, interaction: discord.Interaction):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
@@ -419,7 +423,7 @@ class AutoMod(commands.Cog):
                 lines.append(f"  {tier['threshold']} warnings -> {_describe_tier(tier)}")
         else:
             lines.append("Escalation tiers: none configured (use the WebUI or /automod escalation to add some)")
-        await interaction.response.send_message("\n".join(lines))
+        await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
     automodescalation = app_commands.Group(
         name="escalation", description="Configure automod's escalating punishments", parent=automod

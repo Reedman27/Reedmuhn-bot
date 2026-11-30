@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import re
+import signal
 import time
 from logging.handlers import RotatingFileHandler
 
@@ -88,6 +89,10 @@ def configure_persistent_logging(db_path: str) -> str:
 DISCORD_COMMAND_LIMIT = 100
 DISCORD_COMMAND_WARN_THRESHOLD = 90
 
+# Read by the container healthcheck in docker-compose.yml.
+HEARTBEAT_FILE = os.environ.get("HEARTBEAT_FILE", "/tmp/reedmuhn-heartbeat")
+HEARTBEAT_INTERVAL_SECONDS = 30
+
 FEATURES = FeatureStore([
     Feature("moderation", "cogs.moderation.moderation", "Warnings, timeouts, kicks, bans, tempbans, and nickname moderation.", "moderation"),
     Feature("automod", "cogs.moderation.automod", "Automated message and spam protection.", "moderation"),
@@ -167,6 +172,10 @@ class MyBot(commands.Bot):
         self.redis = RedisClient(os.environ.get("REDIS_URL"))
         self.webui_wake_handlers: dict[str, list] = {}
         self._webui_wake_task = None
+        # asyncio only keeps weak references to tasks, so long-lived
+        # background loops are held here (and cancelled in close()).
+        self._scheduler_task = None
+        self._heartbeat_task = None
         self.boot_report = BootReport()
         self._boot_report_posted = False
 
@@ -348,7 +357,27 @@ class MyBot(commands.Bot):
             )
 
         self.tree.on_error = self.on_app_command_error
-        self.loop.create_task(scheduler.run_loop(self, self.db))
+        self._scheduler_task = self.loop.create_task(scheduler.run_loop(self, self.db), name="scheduler")
+        self._heartbeat_task = self.loop.create_task(self._heartbeat_loop(), name="healthcheck-heartbeat")
+
+    async def _heartbeat_loop(self):
+        """Touch HEARTBEAT_FILE while the gateway connection is healthy.
+
+        The container healthcheck (docker-compose.yml) treats a heartbeat
+        older than a few minutes as unhealthy, which catches a bot that is
+        still running but has lost Discord for good. Best-effort only.
+        """
+        await self.wait_until_ready()
+        while not self.is_closed():
+            ws = self.ws
+            connected = ws is not None and getattr(ws, "open", False)
+            if self.is_ready() and connected and self.latency == self.latency:  # NaN = no heartbeat ack yet
+                try:
+                    with open(HEARTBEAT_FILE, "w", encoding="ascii") as fh:
+                        fh.write(str(int(time.time())))
+                except OSError:
+                    pass
+            await asyncio.sleep(HEARTBEAT_INTERVAL_SECONDS)
 
     async def on_ready(self):
         logger.info("Logged in as %s", self.user)
@@ -504,17 +533,39 @@ class MyBot(commands.Bot):
         # main()). Logged before the connection actually closes so the
         # timestamp reflects when shutdown was requested, not when the
         # process finally exits.
-        self.db.record_bot_event("bot.shutdown", None, None, None, "process stopping")
+        if self.is_closed():
+            return
+        try:
+            self.db.record_bot_event("bot.shutdown", None, None, None, "process stopping")
+        except Exception:
+            logger.exception("Could not record the shutdown event")
         logger.info("Shutting down")
-        if self._webui_wake_task is not None:
-            self._webui_wake_task.cancel()
+        for attr in ("_webui_wake_task", "_scheduler_task", "_heartbeat_task"):
+            task = getattr(self, attr)
+            if task is None:
+                continue
+            task.cancel()
             try:
-                await self._webui_wake_task
+                await task
             except asyncio.CancelledError:
                 pass
-            self._webui_wake_task = None
+            except Exception:
+                logger.exception("Background task %s ended with an error", attr)
+            setattr(self, attr, None)
         await self.redis.close()
         await super().close()
+
+
+def load_local_env_file() -> None:
+    """Running outside a container (python bot.py from a checkout): pick up a
+    local .env the way compose does. Never overrides variables that are
+    already set, so container/compose environments are unaffected. Called
+    only when the bot is launched, never on import (keeps tests hermetic)."""
+    try:
+        from dotenv import load_dotenv
+    except ImportError:  # pragma: no cover - python-dotenv is in requirements.txt
+        return
+    load_dotenv()
 
 
 async def main():
@@ -523,9 +574,39 @@ async def main():
         raise RuntimeError("Set the DISCORD_TOKEN env var")
 
     bot = MyBot()
+    install_shutdown_signal_handlers(bot)
     async with bot:
         await bot.start(token)
 
 
+_shutdown_tasks: set = set()
+
+
+def install_shutdown_signal_handlers(bot: commands.Bot) -> None:
+    """Turn SIGTERM (podman/docker stop) into a clean bot.close().
+
+    Without this, Python's default SIGTERM action kills the process without
+    running any cleanup - and inside a container, where the bot is PID 1,
+    SIGTERM is ignored entirely, so every `podman stop` waited the full grace
+    period and then SIGKILLed the bot (no shutdown event, voice players not
+    disconnected, Redis/aiohttp sessions not closed).
+    """
+    loop = asyncio.get_running_loop()
+
+    def _request_close(signame: str) -> None:
+        logger.info("Received %s - shutting down", signame)
+        if not bot.is_closed() and _shutdown_tasks == set():
+            task = loop.create_task(bot.close(), name="signal-shutdown")
+            _shutdown_tasks.add(task)  # keep a strong reference until done
+            task.add_done_callback(_shutdown_tasks.discard)
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, _request_close, sig.name)
+        except (NotImplementedError, RuntimeError, ValueError):
+            pass  # e.g. Windows - KeyboardInterrupt still works there
+
+
 if __name__ == "__main__":
+    load_local_env_file()
     asyncio.run(main())

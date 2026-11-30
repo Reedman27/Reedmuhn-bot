@@ -1,6 +1,9 @@
+# Works with both `podman-compose` (Fedora) and `docker compose`.
+# Image names are fully qualified (docker.io/...) because Podman refuses
+# ambiguous short names when there is no terminal to ask on.
 services:
   discord-bot:
-    image: ${DOCKERHUB_USERNAME:-reedman27}/reedmuhn-bot:bot
+    image: docker.io/${DOCKERHUB_USERNAME:-reedman27}/reedmuhn-bot:bot
     build: .
     container_name: mybot
     restart: unless-stopped
@@ -25,13 +28,27 @@ services:
       - LOG_BACKUP_COUNT=${LOG_BACKUP_COUNT:-10}
       - REDIS_URL=redis://redis:6379/0
       - FEED_RETENTION_DAYS=${FEED_RETENTION_DAYS:-0}
+      # Documented in .env.example but previously never passed through, so
+      # setting them in .env had no effect inside the container.
+      - BOOT_LOG_CHANNEL_ID=${BOOT_LOG_CHANNEL_ID:-}
+      - DISABLED_COGS=${DISABLED_COGS:-}
+      - AI_ALLOW_PRIVATE_URLS=${AI_ALLOW_PRIVATE_URLS:-0}
     volumes:
       - ./data:/app/data:z
     depends_on:
       - redis
+    # Give the bot time to disconnect voice players and close cleanly on stop.
+    stop_grace_period: 30s
+    healthcheck:
+      # bot.py refreshes this file every 30s while connected to Discord.
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/reedmuhn-heartbeat') < 180 else 1)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
 
   redis:
-    image: redis:7-alpine
+    image: docker.io/library/redis:7-alpine
     container_name: mybot-redis
     restart: unless-stopped
     # Cooldowns/rate-limits/automod counters only - nothing here is data you
@@ -42,6 +59,11 @@ services:
       - ./data/redis:/data:Z
     expose:
       - "6379" # only reachable from other containers on this compose network - never publish this port to the host
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # Optional - only started with:  docker compose --profile music up -d
   # (or COMPOSE_PROFILES=music in .env). The bot runs fine without it.
@@ -66,9 +88,16 @@ services:
       - ./data/lavalink-plugins:/opt/Lavalink/plugins:Z
     expose:
       - "2333" # only reachable from other containers on this compose network - not published to the host
+    healthcheck:
+      # Lavalink's port opens once it has finished booting and loading plugins.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/2333"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
 
   webui:
-    image: ${DOCKERHUB_USERNAME:-reedman27}/reedmuhn-bot:webui
+    image: docker.io/${DOCKERHUB_USERNAME:-reedman27}/reedmuhn-bot:webui
     build:
       context: .
       dockerfile: webui/Dockerfile
@@ -88,6 +117,12 @@ services:
       - ./data:/app/data:z
     depends_on:
       - redis
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     ports:
       # Defaults to all interfaces (same as before). Set WEBUI_BIND_ADDRESS=127.0.0.1
       # in .env to keep the dashboard off the network and reach it via a reverse

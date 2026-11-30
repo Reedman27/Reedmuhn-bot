@@ -14,6 +14,7 @@ never takes the bot down - it just loses the "survives a restart" and
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -25,6 +26,10 @@ try:
     import redis.asyncio as aioredis
 except ImportError:  # pragma: no cover - exercised only if the dependency is missing
     aioredis = None
+
+
+# Strong references for fire-and-forget cleanup tasks (asyncio keeps only weak ones).
+_background_tasks: set = set()
 
 
 class _MemoryFallback:
@@ -111,34 +116,86 @@ class RedisClient:
     package isn't installed, the initial connection fails, or any
     later call raises."""
 
+    # After a failure, wait this long before the next automatic reconnect
+    # attempt, so a Redis outage costs one log line per interval rather than
+    # one per cooldown check.
+    RECONNECT_INTERVAL_SECONDS = 30
+
     def __init__(self, url: Optional[str]) -> None:
         self.url = url
         self.enabled = False
         self._client: object = _MemoryFallback()
+        self._last_connect_attempt = 0.0
+        self._warned_unavailable = False
 
     async def connect(self) -> None:
         if not self.url or aioredis is None:
             self.enabled = False
             self._client = _MemoryFallback()
             return
+        self._last_connect_attempt = time.monotonic()
+        client = None
         try:
-            client = aioredis.from_url(self.url, decode_responses=True)
+            client = aioredis.from_url(
+                self.url,
+                decode_responses=True,
+                # Fail fast instead of hanging a command for the OS TCP timeout
+                # when the Redis container is down. No read timeout: pub/sub
+                # listen() legitimately blocks for long periods.
+                socket_connect_timeout=5,
+                socket_keepalive=True,
+            )
             await client.ping()
-        except Exception:
-            logger.exception("Redis connection failed; falling back to memory")
+        except Exception as exc:
+            if client is not None:
+                try:
+                    await client.close()
+                except Exception:
+                    pass
+            # Full traceback only the first time; later retries during the
+            # same outage log a single line.
+            if not self._warned_unavailable:
+                logger.exception("Redis connection failed; falling back to memory")
+                self._warned_unavailable = True
+            else:
+                logger.warning("Redis still unavailable (%s); using memory fallback", type(exc).__name__)
             self._client = _MemoryFallback()
             self.enabled = False
             return
+        if self._warned_unavailable:
+            logger.info("Redis connection restored")
+        self._warned_unavailable = False
         self._client = client
         self.enabled = True
 
+    async def _maybe_reconnect(self) -> None:
+        """Reconnect lazily after an outage, at most once per interval."""
+        if self.enabled or not self.url or aioredis is None:
+            return
+        if time.monotonic() - self._last_connect_attempt < self.RECONNECT_INTERVAL_SECONDS:
+            return
+        await self.connect()
+
     def _fallback(self) -> _MemoryFallback:
         if not isinstance(self._client, _MemoryFallback):
+            broken = self._client
             self._client = _MemoryFallback()
+            # Release the broken client's connection pool instead of leaking it.
+            close = getattr(broken, "close", None)
+            if close is not None:
+                try:
+                    task = asyncio.get_running_loop().create_task(close())
+                    _background_tasks.add(task)
+                    task.add_done_callback(_background_tasks.discard)
+                except Exception:
+                    pass
         self.enabled = False
+        # Count the failure as an attempt so reconnects are throttled.
+        self._last_connect_attempt = time.monotonic()
         return self._client
 
     async def get(self, key: str) -> Optional[str]:
+        await self._maybe_reconnect()
         try:
             return await self._client.get(key)
         except Exception:
@@ -148,6 +205,7 @@ class RedisClient:
     async def set(self, key: str, value: str, ex: Optional[int] = None, nx: bool = False) -> bool:
         """Returns True when the value was stored. With nx=True a False return
         means the key already existed (real Redis answers SET NX with None)."""
+        await self._maybe_reconnect()
         try:
             result = await self._client.set(key, value, ex=ex, nx=nx)
         except Exception:
@@ -156,6 +214,7 @@ class RedisClient:
         return bool(result) if nx else True
 
     async def incr(self, key: str) -> int:
+        await self._maybe_reconnect()
         try:
             return await self._client.incr(key)
         except Exception:

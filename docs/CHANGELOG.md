@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-11-30 - audit and deployment hardening
+
+See `AUDIT.md` for the full findings. Highlights:
+
+- **Clean shutdown.** `podman stop` / `docker stop` now shut the bot down
+  gracefully (SIGTERM handler); before, the bot ignored SIGTERM as PID 1 and
+  was killed after the timeout.
+- **Container permissions.** The bot and WebUI containers no longer
+  `chown -R` the whole `data/` folder on every start (which re-owned
+  Redis' and Lavalink's sub-folders).
+- **Podman compatibility.** Image names are fully qualified (`docker.io/...`)
+  so `podman-compose` works without an interactive terminal.
+- **Healthchecks** for every service; new unauthenticated `/healthz` on the
+  WebUI (returns only `ok`).
+- **Settings that silently did nothing in containers** now work:
+  `BOOT_LOG_CHANNEL_ID`, `DISABLED_COGS` (and the new `AI_ALLOW_PRIVATE_URLS`).
+- **Redis** reconnects automatically after an outage (throttled) instead of
+  staying in memory-fallback mode.
+- **Lavalink**: failed connection attempts no longer leak an HTTP session and
+  a listener each; node sockets are closed on shutdown.
+- **Background loops** (giveaways, live counters, YouTube) can no longer stop
+  for good after one database error; live counters only rename a channel
+  when the number changed (Discord allows 2 renames per 10 minutes).
+- **A-Z Lyrics** provider fixed (missing import).
+- **Backups:** `scripts/backup-db.sh` makes a consistent online copy.
+- New docs: `INSTALL.md`, `DEPLOYMENT.md`, `CONFIGURATION.md`, `AUDIT.md`.
+
 ## 2026-11-28
 
 - **Selectable dashboard styles.** The production Reedmuhn layout stays the

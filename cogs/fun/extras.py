@@ -567,7 +567,14 @@ class Extras(commands.Cog):
     async def giveaway_loop(self):
         await self.bot.wait_until_ready()
         now = int(time.time())
-        rows = self.db.conn.execute("SELECT message_id FROM extras_giveaways WHERE ended=0 AND end_at<=?", (now,)).fetchall()
+        # Guarded: an unhandled error (e.g. "database is locked") would stop
+        # this tasks.Loop for the rest of the process, so no giveaway would
+        # ever end again until a restart.
+        try:
+            rows = self.db.conn.execute("SELECT message_id FROM extras_giveaways WHERE ended=0 AND end_at<=?", (now,)).fetchall()
+        except Exception:
+            logger.exception("Failed to list due giveaways")
+            return
         for (mid,) in rows:
             try:
                 await self._end_giveaway(mid)
@@ -588,24 +595,37 @@ class Extras(commands.Cog):
     @tasks.loop(minutes=1)
     async def counter_loop(self):
         await self.bot.wait_until_ready()
-        rows = self.db.conn.execute("SELECT guild_id,channel_id,kind FROM extras_counters").fetchall()
+        try:
+            rows = self.db.conn.execute("SELECT guild_id,channel_id,kind FROM extras_counters").fetchall()
+        except Exception:
+            logger.exception("Failed to list live counters")
+            return
         for gid, cid, kind in rows:
-            guild = self.bot.get_guild(gid)
-            channel = guild.get_channel(cid) if guild else None
-            if not guild or not isinstance(channel, discord.VoiceChannel):
-                continue
-            if kind == "members":
-                count = guild.member_count
-            elif kind == "online":
-                count = sum(1 for m in guild.members if m.status != discord.Status.offline)
-            elif kind == "bots":
-                count = sum(1 for m in guild.members if m.bot)
-            else:
-                count = len(guild.channels)
             try:
-                await channel.edit(name=f"{kind.title()}: {count}")
+                guild = self.bot.get_guild(gid)
+                channel = guild.get_channel(cid) if guild else None
+                if not guild or not isinstance(channel, discord.VoiceChannel):
+                    continue
+                if kind == "members":
+                    count = guild.member_count
+                elif kind == "online":
+                    count = sum(1 for m in guild.members if m.status != discord.Status.offline)
+                elif kind == "bots":
+                    count = sum(1 for m in guild.members if m.bot)
+                else:
+                    count = len(guild.channels)
+                new_name = f"{kind.title()}: {count}"
+                # Discord allows only 2 channel renames per 10 minutes per
+                # channel. Renaming every minute even when the number hadn't
+                # changed burned that budget, so real changes got stuck behind
+                # rate limits (and the loop stalled waiting them out).
+                if channel.name == new_name:
+                    continue
+                await channel.edit(name=new_name)
             except (discord.Forbidden, discord.HTTPException):
                 pass
+            except Exception:
+                logger.exception("Failed updating live counter %s in guild %s", kind, gid)
 
     @tasks.loop(minutes=5)
     async def notification_loop(self):
