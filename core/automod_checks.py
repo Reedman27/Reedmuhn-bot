@@ -119,59 +119,139 @@ _LEET_MAP = str.maketrans({
 })
 
 
+def _normalize_exact(text: str) -> str:
+    """Case/Unicode normalization shared by both match paths: NFKC folds
+    compatibility forms (fullwidth letters, ligatures) onto plain letters,
+    casefold() is a stricter lower(), and invisible format characters
+    (zero-width space/joiner, soft hyphen - Unicode category Cf) are
+    dropped so they can't be wedged inside a word to dodge the filter."""
+    text = unicodedata.normalize("NFKC", text).casefold()
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+
+
 def _normalize_for_fuzzy_match(text: str) -> str:
-    """Collapses common banned-word evasion tricks down to a plain
-    lowercase run of letters/digits, so a banned word still matches when
-    it's spaced out (`b a d`), leetspeak'd (`b4d`), punctuated (`b.a.d!`),
-    or stretched out (`baaaad`). Deliberately aggressive - this is only
-    ever used behind the opt-in fuzzy "alike words" flag, since collapsing
-    spacing/punctuation trades some false positives for catching obvious
-    evasion.
+    """Collapses common evasion tricks inside ONE token (or one banned
+    term) down to a plain run of letters/digits: leetspeak (`b4d`),
+    internal punctuation (`b.a.d`), accents, and stretching (`baaaad`).
+
+    Must only ever be applied to a single token - see _fuzzy_candidates.
+    Applying it to a whole message (the original implementation) glues
+    neighbouring words together, so "last night" became "lastnight" and
+    any banned term spanning the join, or hiding inside an innocent word,
+    matched as a substring.
     """
-    normalized = unicodedata.normalize("NFKD", text.lower())
+    normalized = unicodedata.normalize("NFKD", _normalize_exact(text))
     normalized = "".join(ch for ch in normalized if not unicodedata.combining(ch))
     normalized = normalized.translate(_LEET_MAP)
-    # Drop everything that isn't a letter or digit - this is what lets
-    # "b a d" and "b.a.d!" collapse onto the same string as "bad".
-    normalized = re.sub(r"[^a-z0-9]", "", normalized)
+    # Keep letters/digits of any script; drop punctuation, spaces, symbols.
+    normalized = "".join(ch for ch in normalized if ch.isalnum())
     # Collapse runs of 3+ identical characters down to a single one, so
-    # "baaaad" still matches "bad". Only 3+ *in a row* is touched - a
-    # genuine double letter like "book" or "class" only ever has 2 in a
-    # row and passes through unchanged.
+    # "baaaad" still matches "bad". A genuine double letter ("book") only
+    # ever has 2 in a row and passes through unchanged.
     normalized = re.sub(r"(.)\1{2,}", r"\1", normalized)
     return normalized
 
 
+# Sentence punctuation stripped from the ends of a token before leetspeak
+# mapping, so "bad!" doesn't become "badi" and "(bad)" still reads as "bad".
+# Leetspeak symbols that genuinely start a word ($, @) are not stripped;
+# "!" and "|" are only stripped at the ends, never inside ("sh!t" keeps it).
+_TOKEN_EDGE_PUNCT = ".,!?;:'\"()[]{}<>*_~`-|/\\"
+
+# Endings an intentional variation commonly adds to a banned term
+# ("words", "wording", "worded"). The fuzzy path accepts a token that is the
+# banned term plus one of these - anything else (e.g. "night" vs a 3-letter
+# term) is treated as a different word.
+_VARIATION_SUFFIXES = ("", "s", "es", "ed", "er", "ers", "ing", "in", "y", "z")
+
+
+def _fuzzy_candidates(text: str) -> tuple[list[str], list[str]]:
+    """Splits a message into normalized words for the fuzzy path.
+
+    Returns (tokens, spaced_runs):
+      tokens      - each whitespace-separated word, edge punctuation
+                    stripped, then normalized on its own.
+      spaced_runs - consecutive single-character tokens joined together,
+                    which is how "b a d" / "b . a . d" evasion shows up.
+                    Only runs of 2+ single characters count, so ordinary
+                    sentences never get glued together.
+    """
+    tokens: list[str] = []
+    spaced_runs: list[str] = []
+    run: list[str] = []
+    for raw in _normalize_exact(text).split():
+        stripped = raw.strip(_TOKEN_EDGE_PUNCT) or raw
+        token = _normalize_for_fuzzy_match(stripped)
+        if not token:
+            continue
+        tokens.append(token)
+        if len(token) == 1:
+            run.append(token)
+            continue
+        if len(run) >= 2:
+            spaced_runs.append("".join(run))
+        run = []
+    if len(run) >= 2:
+        spaced_runs.append("".join(run))
+    return tokens, spaced_runs
+
+
+def _fuzzy_match(term: str, tokens: list[str], spaced_runs: list[str]) -> bool:
+    """Does `term` (one banned word or phrase) match the message's tokens?
+
+    A single-word term matches a token equal to it, optionally followed by
+    one common suffix. A multi-word phrase matches the same number of
+    consecutive tokens. A spaced-out run matches if it contains the term,
+    because a run of lone letters is itself the evasion signal.
+    """
+    parts = [_normalize_for_fuzzy_match(p) for p in term.split()]
+    parts = [p for p in parts if p]
+    if not parts:
+        return False
+    joined = "".join(parts)
+    n = len(parts)
+    for i in range(len(tokens) - n + 1):
+        window = tokens[i:i + n]
+        if window[:-1] != parts[:-1]:
+            continue
+        last, want = window[-1], parts[-1]
+        if any(last == want + suffix for suffix in _VARIATION_SUFFIXES):
+            return True
+        # Stretched suffix letters ("baddd") collapse to the same token.
+        if last.startswith(want) and re.fullmatch(r"(.)\1*", last[len(want) - 1:]):
+            return True
+    return any(joined in run for run in spaced_runs)
+
+
 def contains_banned_word(text: str, banned_words: list[str], fuzzy: bool = False) -> tuple[str, bool] | None:
     """Whole-word, case-insensitive match against a configured list.
-    Returns (matched_word, was_fuzzy_only) or None. Whole-word matching
-    (via \\b) avoids "class" tripping a filter on "ass".
+    Returns (matched_word, was_fuzzy_only) or None.
 
-    was_fuzzy_only tells the caller whether the match was found by the
-    exact check (False) or only by the normalized "alike words" form (True)
-    - see _normalize_for_fuzzy_match. The fuzzy path is a plain substring
-    match on normalized text (word boundaries don't survive normalization),
-    so it's more prone to false positives than the exact check, which is
-    both why it's opt-in per-server and why callers may want to treat a
-    fuzzy-only hit with more caution (e.g. queue it for review) than an
-    exact one.
+    Exact path: the term must appear with no letter/digit directly before
+    or after it, so "class" never trips a filter on "ass". Lookarounds are
+    used instead of \\b so terms that start or end with a symbol ("$tuff",
+    "c++") still match. Both sides go through _normalize_exact first, so
+    case, fullwidth letters and zero-width characters are handled the same.
 
-    When fuzzy=True, also checks a normalized "alike words" form of the
-    message, so spaced-out, leetspeak'd, or stretched-out evasions of a
-    banned word still match.
+    Fuzzy ("alike words") path, opt-in per server: each WORD of the message
+    is normalized on its own (leetspeak, internal punctuation, stretching,
+    accents) and compared whole, plus runs of spaced-out single letters -
+    see _fuzzy_candidates/_fuzzy_match. It never matches across word
+    boundaries or inside an unrelated longer word.
+
+    was_fuzzy_only is True when only the fuzzy path matched, so callers can
+    treat it with more caution (e.g. queue it for review).
     """
-    lowered = text.lower()
-    fuzzy_text = _normalize_for_fuzzy_match(text) if fuzzy else None
+    lowered = _normalize_exact(text)
+    fuzzy_parts = _fuzzy_candidates(text) if fuzzy else None
     for raw_word in banned_words:
-        word = raw_word.strip().lower()
+        word = _normalize_exact(raw_word.strip())
         if not word:
             continue
-        if re.search(rf"\b{re.escape(word)}\b", lowered):
+        if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", lowered):
             return (word, False)
-        if fuzzy_text:
-            fuzzy_word = _normalize_for_fuzzy_match(word)
-            if fuzzy_word and fuzzy_word in fuzzy_text:
-                return (word, True)
+        if fuzzy_parts and _fuzzy_match(word, *fuzzy_parts):
+            return (word, True)
     return None
 
 

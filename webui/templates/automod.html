@@ -97,7 +97,7 @@
             <input type="checkbox" name="fuzzy_words" {{ "checked" if cfg.fuzzy_words }}>
             Also catch look-alike spellings ("alike words")
         </label>
-        <p class="hint">Matches spaced-out (<code>b a d</code>), leetspeak'd (<code>b4d</code>), punctuated (<code>b.a.d!</code>), and stretched-out (<code>baaaad</code>) versions of the words above, not just exact matches. More sensitive, so it can occasionally flag something you didn't mean to catch.</p>
+        <p class="hint">Matches spaced-out (<code>b a d</code>), leetspeak'd (<code>b4d</code>), punctuated (<code>b.a.d!</code>), and stretched-out (<code>baaaad</code>) versions of the words above, plus common endings like <code>-s</code>/<code>-ing</code>. It checks word by word, so a banned word hidden inside a longer, unrelated word or across two words is not flagged. More sensitive than exact matching, so it can occasionally flag something you didn't mean to catch.</p>
         <button type="submit">Save</button>
     </form>
     <hr>

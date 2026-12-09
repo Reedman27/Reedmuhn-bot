@@ -636,8 +636,8 @@ class AutoMod(commands.Cog):
         if violation is None:
             return
 
-        reason, queue_for_review = violation
-        await self._handle_violation(message, reason, cfg, queue_for_review)
+        reason, queue_for_review, detail = violation
+        await self._handle_violation(message, reason, cfg, queue_for_review, detail=detail)
 
     async def _resolve_invite_guild(self, code: str) -> int | None:
         """Which server an invite code leads to, or None if it can't be
@@ -690,8 +690,10 @@ class AutoMod(commands.Cog):
             blocked.append(code)
         return blocked
 
-    def _check_message(self, message: discord.Message, cfg: dict, tracker: UserMessageTracker, now: float, invite_hit: bool | None = None) -> tuple[str, bool] | None:
-        """Returns (reason, queue_for_review) or None if clean.
+    def _check_message(self, message: discord.Message, cfg: dict, tracker: UserMessageTracker, now: float, invite_hit: bool | None = None) -> tuple[str, bool, str | None] | None:
+        """Returns (reason, queue_for_review, detail) or None if clean.
+        detail is staff-only context for the log channel (currently the
+        matched banned term and match mode); reason is what the member sees.
         queue_for_review is only ever True for a fuzzy-only banned-word
         match when the guild has opted into queuing those (see
         cfg["queue_fuzzy_matches"]) - every other violation type still
@@ -704,7 +706,7 @@ class AutoMod(commands.Cog):
         if invite_hit is None:
             invite_hit = bool(cfg["block_invites"] and find_invite_codes(content))
         if invite_hit:
-            return ("posting a Discord invite link", False)
+            return ("posting a Discord invite link", False, None)
 
         gif_identifiers_found = gif_identifiers(
             content,
@@ -714,38 +716,41 @@ class AutoMod(commands.Cog):
         if gif_identifiers_found:
             blocked, allowed = self.bot.db.automod_gif_list_matches(message.guild.id, gif_identifiers_found)
             if blocked:
-                return ("posting a GIF on the server's GIF blocklist", False)
+                return ("posting a GIF on the server's GIF blocklist", False, None)
             if cfg["block_gifs"] and not allowed:
-                return ("posting a GIF", False)
+                return ("posting a GIF", False, None)
 
         banned = contains_banned_word(content, cfg["banned_words"], fuzzy=cfg["fuzzy_words"])
         if banned:
             word, was_fuzzy_only = banned
             queue = was_fuzzy_only and cfg["queue_fuzzy_matches"]
-            return ("using a banned word", queue)
+            mode = "alike-words match" if was_fuzzy_only else "exact match"
+            # The term itself only goes to the staff log (spoilered), never
+            # into the reason that is DM'd to the member.
+            return (f"using a banned word ({mode})", queue, f"Banned word, {mode}: ||{word}||")
 
         if caps_violation(content, cfg["caps_min_len"], cfg["caps_percent"]):
-            return ("excessive caps", False)
+            return ("excessive caps", False, None)
 
         if len(message.mentions) >= cfg["mention_threshold"] and cfg["mention_threshold"] > 0:
-            return ("mentioning too many people at once", False)
+            return ("mentioning too many people at once", False, None)
 
         if cfg["spam_count"] > 0:
             # +1 to count this message itself alongside its recent history
             recent_count = sliding_window_count(list(tracker.timestamps), now, cfg["spam_window_seconds"]) + 1
             if recent_count >= cfg["spam_count"]:
-                return ("sending messages too quickly", False)
+                return ("sending messages too quickly", False, None)
 
         if cfg["duplicate_count"] > 0:
             dup_count = count_consecutive_duplicates(
                 list(tracker.contents), now, cfg["duplicate_window_seconds"], content
             )
             if dup_count >= cfg["duplicate_count"]:
-                return ("repeating the same message", False)
+                return ("repeating the same message", False, None)
 
         return None
 
-    async def _handle_violation(self, message: discord.Message, reason: str, cfg: dict, queue_for_review: bool = False):
+    async def _handle_violation(self, message: discord.Message, reason: str, cfg: dict, queue_for_review: bool = False, detail: str | None = None):
         try:
             await message.delete()
         except (discord.Forbidden, discord.NotFound):
@@ -760,10 +765,10 @@ class AutoMod(commands.Cog):
             self.bot.db.queue_automod_review(
                 message.guild.id, message.channel.id, message.author.id, reason, message.content[:1500]
             )
-            await self._log_violation(message, reason, queued=True)
+            await self._log_violation(message, reason, queued=True, detail=detail)
             return
 
-        await self._log_violation(message, reason, queued=False)
+        await self._log_violation(message, reason, queued=False, detail=detail)
 
         now = int(time.time())
         self.bot.db.add_automod_violation(message.guild.id, message.author.id, reason, now)
@@ -919,7 +924,7 @@ class AutoMod(commands.Cog):
         embed.set_footer(text=f"User ID: {member.id}")
         await logging_cog.log_event(guild, "moderation", embed)
 
-    async def _log_violation(self, message: discord.Message, reason: str, queued: bool, title: str | None = None) -> None:
+    async def _log_violation(self, message: discord.Message, reason: str, queued: bool, title: str | None = None, detail: str | None = None) -> None:
         """Every AutoMod catch, not just the ones that cross an escalation
         threshold - previously only escalations (a small fraction of actual
         catches) showed up in any log channel, so routine filter activity
@@ -936,6 +941,8 @@ class AutoMod(commands.Cog):
             timestamp=discord.utils.utcnow(),
         )
         embed.add_field(name="Reason", value=reason, inline=True)
+        if detail:
+            embed.add_field(name="Matched rule", value=detail[:1000], inline=True)
         if message.content:
             embed.add_field(name="Content", value=message.content[:1000], inline=False)
         embed.set_footer(text=f"User ID: {message.author.id}")
