@@ -11,7 +11,7 @@ from test_route_security import _token
 
 def test_logout_revokes_a_copied_signed_cookie(authed_client, app_module):
     # Simulate a cookie copied by an attacker before the user logs out.
-    stolen_cookie = authed_client.cookies.get("session")
+    stolen_cookie = authed_client.cookies.get("reedmuhn_session")
     assert stolen_cookie
     session_id = app_module.db.conn.execute(
         "SELECT session_id FROM webui_sessions ORDER BY rowid DESC LIMIT 1"
@@ -24,7 +24,7 @@ def test_logout_revokes_a_copied_signed_cookie(authed_client, app_module):
     assert not app_module.db.is_webui_session_valid(session_id)
 
     replay_client = TestClient(app_module.app, follow_redirects=False)
-    replay_client.cookies.set("session", stolen_cookie)
+    replay_client.cookies.set("reedmuhn_session", stolen_cookie)
     response = replay_client.get("/dashboard-log")
     assert response.status_code == 303
     assert response.headers["location"].startswith("/login")

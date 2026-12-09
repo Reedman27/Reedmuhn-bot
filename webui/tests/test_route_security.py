@@ -261,7 +261,7 @@ def test_https_only_flag_defaults_to_off_when_unset(app_module, monkeypatch):
 
 
 def test_session_cookie_is_httponly_samesite_lax_and_expires(authed_client):
-    cookie = next(c for c in authed_client.cookies.jar if c.name == "session")
+    cookie = next(c for c in authed_client.cookies.jar if c.name == "reedmuhn_session")
     assert cookie.has_nonstandard_attr("httponly") or cookie.has_nonstandard_attr("HttpOnly")
     import main
     opts = next(m for m in main.app.user_middleware if m.cls.__name__ == "SessionMiddleware").kwargs

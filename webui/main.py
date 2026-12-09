@@ -277,6 +277,9 @@ async def security_headers_and_origin_check(request: Request, call_next):
 app.add_middleware(
     SessionMiddleware,
     secret_key=SECRET_KEY,
+    # Not Starlette's default "session": browsers share cookies across ports on one
+    # host, and Forgejo on the same server choked on a cookie with that name (500 on login).
+    session_cookie="reedmuhn_session",
     same_site="lax",
     max_age=SESSION_TTL_SECONDS,
     https_only=_env_flag("WEBUI_HTTPS_ONLY"),

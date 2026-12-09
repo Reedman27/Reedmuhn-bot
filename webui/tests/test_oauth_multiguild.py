@@ -244,12 +244,12 @@ def test_concurrent_requests_refresh_the_token_only_once(discord, app_module):
     row = app_module.db.conn.execute("SELECT session_id FROM webui_oauth_tokens WHERE user_id='9001' ORDER BY rowid DESC LIMIT 1").fetchone()
     app_module.db.conn.execute("UPDATE webui_oauth_tokens SET expires_at=? WHERE session_id=?", (int(time.time()) - 5, row[0]))
     app_module.db.conn.commit()
-    cookie = client.cookies.get("session")
+    cookie = client.cookies.get("reedmuhn_session")
 
     async def hammer():
         transport = httpx.ASGITransport(app=app_module.app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver",
-                                     cookies={"session": cookie}) as c:
+                                     cookies={"reedmuhn_session": cookie}) as c:
             return await asyncio.gather(*[c.get(f"/guild/{GUILD_A}/rules") for _ in range(6)])
 
     results = asyncio.run(hammer())
