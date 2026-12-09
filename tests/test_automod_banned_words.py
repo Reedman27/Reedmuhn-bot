@@ -224,3 +224,21 @@ def test_check_message_reports_rule_without_leaking_term(tmp_path, content, fuzz
 def test_check_message_raid_message_clean_with_fuzzy_on(tmp_path):
     cog, cfg, msg = _cog_and_message(tmp_path, RAID_MESSAGE, True)
     assert cog._check_message(msg, cfg, cog.trackers[0], 0.0, invite_hit=False) is None
+
+
+# ------------------------------------------- explicit prefix ("stem*") terms
+
+def test_prefix_term_matches_longer_words_only_when_asked():
+    assert hit("zorkish", ["zork"]) is None
+    assert hit("zorkish", ["zork*"], fuzzy=False) == ("zork*", False)
+    assert hit("z0rkish", ["zork*"]) == ("zork*", True)
+    assert hit("zork", ["zork*"], fuzzy=False) == ("zork*", False)
+
+
+def test_prefix_term_still_respects_start_of_word():
+    assert hit("mazorkish", ["zork*"]) is None
+    assert hit("last zor kish", ["zork*"]) is None
+
+
+def test_bare_star_is_ignored():
+    assert hit("anything at all", ["*", "**"]) is None

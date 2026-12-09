@@ -89,6 +89,7 @@
     <form method="post" action="/guild/{{ guild_id }}/automod/words">
         <label for="words">Comma-separated, whole-word match</label>
         <textarea id="words" name="words" rows="3">{{ cfg.banned_words|join(", ") }}</textarea>
+        <p class="hint">End a word with <code>*</code> (for example <code>bad*</code>) to also catch every word that starts with it. Without <code>*</code>, a banned word inside a longer word is not matched.</p>
         <button type="submit">Save word list</button>
     </form>
     <hr>

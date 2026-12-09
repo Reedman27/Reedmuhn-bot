@@ -196,13 +196,15 @@ def _fuzzy_candidates(text: str) -> tuple[list[str], list[str]]:
     return tokens, spaced_runs
 
 
-def _fuzzy_match(term: str, tokens: list[str], spaced_runs: list[str]) -> bool:
+def _fuzzy_match(term: str, tokens: list[str], spaced_runs: list[str], prefix: bool = False) -> bool:
     """Does `term` (one banned word or phrase) match the message's tokens?
 
     A single-word term matches a token equal to it, optionally followed by
     one common suffix. A multi-word phrase matches the same number of
     consecutive tokens. A spaced-out run matches if it contains the term,
     because a run of lone letters is itself the evasion signal.
+    prefix=True (the term was written with a trailing "*") lets the last
+    word match any token that starts with it.
     """
     parts = [_normalize_for_fuzzy_match(p) for p in term.split()]
     parts = [p for p in parts if p]
@@ -215,6 +217,8 @@ def _fuzzy_match(term: str, tokens: list[str], spaced_runs: list[str]) -> bool:
         if window[:-1] != parts[:-1]:
             continue
         last, want = window[-1], parts[-1]
+        if prefix and last.startswith(want):
+            return True
         if any(last == want + suffix for suffix in _VARIATION_SUFFIXES):
             return True
         # Stretched suffix letters ("baddd") collapse to the same token.
@@ -239,6 +243,11 @@ def contains_banned_word(text: str, banned_words: list[str], fuzzy: bool = False
     see _fuzzy_candidates/_fuzzy_match. It never matches across word
     boundaries or inside an unrelated longer word.
 
+    A term ending in "*" ("zork*") is an explicit prefix match: it also
+    matches any word that starts with it ("zorking", "zorkish"), on both
+    paths. That is the only way a partial word ever counts - it has to be
+    asked for. The returned matched_word keeps the "*".
+
     was_fuzzy_only is True when only the fuzzy path matched, so callers can
     treat it with more caution (e.g. queue it for review).
     """
@@ -246,11 +255,14 @@ def contains_banned_word(text: str, banned_words: list[str], fuzzy: bool = False
     fuzzy_parts = _fuzzy_candidates(text) if fuzzy else None
     for raw_word in banned_words:
         word = _normalize_exact(raw_word.strip())
-        if not word:
+        prefix = word.endswith("*")
+        stem = word.rstrip("*").strip()
+        if not stem:
             continue
-        if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", lowered):
+        tail = "" if prefix else r"(?!\w)"
+        if re.search(rf"(?<!\w){re.escape(stem)}{tail}", lowered):
             return (word, False)
-        if fuzzy_parts and _fuzzy_match(word, *fuzzy_parts):
+        if fuzzy_parts and _fuzzy_match(stem, *fuzzy_parts, prefix=prefix):
             return (word, True)
     return None
 
