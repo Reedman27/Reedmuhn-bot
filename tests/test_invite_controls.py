@@ -254,7 +254,7 @@ async def test_mixed_message_blocked_if_any_invite_is_disallowed(db):
 async def run_on_message(cog, message):
     handled = []
 
-    async def fake_handle(msg, reason, cfg, queue_for_review=False):
+    async def fake_handle(msg, reason, cfg, queue_for_review=False, detail=None):
         handled.append(reason)
 
     cog._handle_violation = fake_handle
@@ -301,7 +301,7 @@ async def test_mode_log_still_enforces_other_rules(db):
     cog = make_cog(db)
     msg = make_message("discord.gg/abc123 badword")
     handled = await run_on_message(cog, msg)
-    assert handled == ["using a banned word"]  # the invite itself was only logged
+    assert handled == ["using a banned word (exact match)"]  # the invite itself was only logged
 
 
 def test_snapshot_restore_brings_back_invite_settings(db):

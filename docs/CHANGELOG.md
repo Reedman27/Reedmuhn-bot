@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-09 - AutoMod banned-word false positives
+
+See `docs/bugs/2026-12-09-automod-alike-words-false-positive.md`.
+
+- **Fixed:** with "alike words" on, the banned-word filter could remove
+  innocent messages. It glued the whole message together before searching,
+  so a banned word could match across two words ("last night") or inside an
+  unrelated word. Matching is now word by word; spaced-out, leetspeak,
+  punctuated, stretched and accented evasions are still caught, plus common
+  endings (-s, -ing, ...).
+- **New:** end a banned word with `*` (`bad*`) to deliberately match every
+  word that starts with it. Partial words only count when you ask for it.
+- Exact matching now handles fullwidth letters, zero-width characters and
+  terms that start with a symbol (`$tuff`).
+- Removals now say `exact match` or `alike-words match`; the staff log also
+  shows the matched term (spoilered). The term is never sent to the member.
+
 ## 2026-11-30 - audit and deployment hardening
 
 See `AUDIT.md` for the full findings. Highlights:

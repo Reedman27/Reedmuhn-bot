@@ -226,8 +226,10 @@ TOPICS = [
             sec(
                 "What it can catch",
                 bullets=[
-                    "Banned words, optionally including look-alike spellings. Look-alike (fuzzy) matches can be held "
-                    "in a review queue for a moderator to confirm or dismiss instead of being punished at once.",
+                    "Banned words, optionally including look-alike spellings. Matching is whole-word: a banned word "
+                    "inside a longer word only counts if you end it with * (for example bad*). Look-alike (fuzzy) "
+                    "matches can be held in a review queue for a moderator to confirm or dismiss instead of being "
+                    "punished at once.",
                     "Discord invite links, with an action mode (strike, delete or log), an allowlist of invite codes, "
                     "links or server IDs, a switch to allow this server's own invites, and exempt channels.",
                     "GIFs (uploaded, or linked from Tenor and Giphy), with per-GIF allow and block lists.",
