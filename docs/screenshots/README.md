@@ -18,5 +18,8 @@ database was filled with an **invented demo server** ("Reedmuhn Demo",
 made-up channels, roles and members). They show the real interface but no
 real server or user data.
 
+The "Owner:" line on the three Overview screenshots was edited afterwards
+to read Reedman27, the project's public name.
+
 When adding screenshots from a real server, hide member names, avatars,
 message content, IDs and anything else private first.
