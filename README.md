@@ -17,6 +17,7 @@ copy from the open-source code and container images.
 | **Use it** | [Add Reedmuhn to your server](https://discord.com/oauth2/authorize?client_id=1535064202979311616&permissions=8&integration_type=0&scope=bot+applications.commands), then [open the hosted dashboard](https://serverhat.tail973a97.ts.net) and sign in with Discord. No password needed. |
 | **Host it** | Run your own copy with Docker or Podman: [installation guide](INSTALL.md) · [Docker Hub images](https://hub.docker.com/r/reedman27/reedmuhn-bot) |
 | **Build on it** | [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md) |
+| **Simpler setup** | Don't want to create a Discord OAuth app? The [`password-login` edition](https://github.com/Reedman27/Reedmuhn-bot/tree/password-login) protects the dashboard with one shared password instead (GPL v2 or later, lightly maintained). |
 
 ---
 
@@ -51,6 +52,9 @@ How the hosted dashboard works:
   messages or act as you. Changes you make are carried out by the bot.
 - **The bot has to be in your server** (step 1). The dashboard only
   manages servers the Reedmuhn bot has joined.
+- **Music is not configured on the hosted instance.** The `/music` commands
+  exist but won't play anything there. Everything else works. To use music,
+  host your own copy and enable it (see [docs/MUSIC.md](docs/MUSIC.md)).
 
 Full details on sign-in, sessions, logout and what is stored:
 **[docs/AUTHENTICATION.md](docs/AUTHENTICATION.md)**.
@@ -82,7 +86,7 @@ normal Discord slash commands and doesn't need the dashboard at all.
 - Custom commands, reminders, fun commands
 
 **Music** (optional)
-- `/music` with queues, saved playlists, lyrics, audio effects, DJ role and 24/7 mode, powered by Lavalink. See [docs/MUSIC.md](docs/MUSIC.md).
+- `/music` with queues, saved playlists, lyrics, audio effects, DJ role and 24/7 mode, powered by Lavalink. See [docs/MUSIC.md](docs/MUSIC.md). Music is **not configured on the hosted instance**; self-host to use it.
 
 **AI** (optional)
 - Connect any OpenAI-compatible provider per server from the dashboard.
@@ -135,7 +139,8 @@ shown. More in [docs/screenshots](docs/screenshots/).</sub>
 
 Reedmuhn is built to be self-hosted. You need a Linux machine (or VM/VPS),
 **Docker** or **Podman** with compose, and a Discord application (bot token
-plus OAuth2 credentials).
+plus OAuth2 credentials). Prefer no OAuth setup? Use the
+[`password-login` edition](https://github.com/Reedman27/Reedmuhn-bot/tree/password-login).
 
 ```bash
 git clone https://github.com/Reedman27/Reedmuhn-bot.git
