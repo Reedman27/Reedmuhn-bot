@@ -1,5 +1,7 @@
 # Reedmuhn Bot — Password-Login Edition
 
+> **If you are reading this on Forgejo, you cannot commit or do anything here, as these repositories are mirrors. Go to [https://github.com/Reedman27/Reedmuhn-bot](https://github.com/Reedman27/Reedmuhn-bot) instead.**
+
 [![License: GPL v2 or later](https://img.shields.io/badge/license-GPLv2%2B-blue.svg)](LICENSE)
 [![Edition](https://img.shields.io/badge/edition-password%20login-informational.svg)](#which-version-is-this)
 [![Main branch](https://img.shields.io/badge/see%20also-main%20(Discord%20login)-5865F2.svg)](https://github.com/Reedman27/Reedmuhn-bot/tree/main)
