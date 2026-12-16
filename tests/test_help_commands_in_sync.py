@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """webui/help_commands.py is generated from cogs/; it must not drift."""
 from __future__ import annotations
 

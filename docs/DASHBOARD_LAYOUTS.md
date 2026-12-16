@@ -13,8 +13,8 @@ An older saved value (such as the retired `adminator`) falls back to `original`.
 
 The preference does not create a server setting, database column, or change the
 selected guild. Every style uses the same Jinja page content, FastAPI routes,
-OAuth/session middleware, CSRF and origin checks, and Full/Staff authorization.
-The Wii and PS3 menus are cloned from the already-rendered, permission-filtered
-sidebar, so a style can never expose a page the sidebar would hide. No framework
+password/session middleware, and CSRF and origin checks.
+The Wii and PS3 menus are cloned from the already-rendered sidebar, so a style
+never shows a page the sidebar doesn't. No framework
 or runtime dependency is added; the wave background is a CSS data-URI image and
 is switched off under `prefers-reduced-motion`.

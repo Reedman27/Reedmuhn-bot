@@ -47,6 +47,9 @@ jobs:
 
   build-and-push:
     needs: test
+    # This branch is the password-login build. Never publish its images over
+    # the :bot / :webui tags that the main branch owns.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     steps:

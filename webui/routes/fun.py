@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Routes for the fun section of the dashboard (mirrors cogs/fun/).
 
 Imported by main.py purely for the side effect of registering these routes on
@@ -22,22 +22,13 @@ from main import (  # noqa: F401 - names a bare `import *` doesn't re-export
     _check_confirm_phrase,
     _client_ip,
     _current_identity,
-    _dashboard_level,
     _env_flag,
     _failed_attempts,
-    _fetch_guild_access,
     _flatten_snapshot,
-    _forget_session,
-    _guild_cache,
-    _is_local_admin,
     _lifespan,
-    _nav_visible,
     _origin_of,
     _parse_days,
-    _require_can_grant,
-    _revoke_discord_tokens,
     _safe_equal,
-    _session_locks,
     _wake,
     _wake_fire_and_forget,
     _wake_tasks

@@ -1,10 +1,9 @@
 # Screenshots
 
-Used by the main `README.md`.
+Used by the main `README.md`. They were captured on the Discord-login build (`main`), so the sidebar in them has a "Dashboard Access" entry that this password-login build doesn't.
 
 | File | Shows |
 |---|---|
-| `hosted-sign-in.png` | The real sign-in page of the [hosted instance](https://serverhat.tail973a97.ts.net) |
 | `dashboard-overview.png` | Overview page, Original style |
 | `dashboard-analytics.png` | Analytics page |
 | `dashboard-automod.png` | AutoMod settings |

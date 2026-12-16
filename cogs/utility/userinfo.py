@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """User lookup - a single /whois command that surfaces the same basics
 Discord's own profile popout shows (plus a couple of things it doesn't),
 in one embed a moderator can pull up without leaving the channel.

@@ -29,7 +29,7 @@ of the components is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
           │        └──────▲─────────────┘
    ┌──────┴───────────────┴───────┐
    │ mybot-webui (FastAPI) :8080  │──▶ published as host port 8490
-   │  Discord OAuth2 login        │
+   │  shared-password login       │
    └──────────────────────────────┘
 ```
 
@@ -51,7 +51,7 @@ of the components is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ```bash
 # install podman + podman-compose (or Docker) and git first - see INSTALL.md step 1
-git clone https://github.com/Reedman27/Reedmuhn-bot.git ~/Reedmuhn-bot
+git clone -b password-login https://github.com/Reedman27/Reedmuhn-bot.git ~/Reedmuhn-bot
 cd ~/Reedmuhn-bot
 mkdir -p data/redis data/lavalink-plugins
 cp .env.example .env && chmod 600 .env && nano .env    # see CONFIGURATION.md
@@ -126,9 +126,17 @@ Podman run the healthchecks (they use systemd user timers).
 
 Do **not** publish port 8490 to the internet over plain HTTP.
 
-**Tailscale Funnel** (simplest; gives a public HTTPS URL - this is how the
-hosted instance is published). Install Tailscale for your distribution from
-<https://tailscale.com/download/linux>, then:
+This build is protected by **one shared password**, so keep its exposure small:
+
+* **Best: don't publish it at all.** Leave it on your LAN, or reach it over
+  your [Tailscale](https://tailscale.com/download/linux) tailnet (only your own
+  devices can connect). Nothing else is needed.
+* **If you must reach it from the internet**, put HTTPS in front of it and use
+  a long random `WEBUI_PASSWORD`. The built-in lockout is per IP address and
+  in memory, so it slows guessing but a determined attacker is not stopped by it
+  alone - a reverse proxy with its own access control (or a VPN) is better.
+
+**Tailscale Funnel** (public HTTPS URL, only if you accept the above):
 
 ```bash
 sudo systemctl enable --now tailscaled
@@ -140,15 +148,16 @@ tailscale funnel status          # shows https://<machine>.<tailnet>.ts.net
 Then in `.env`:
 
 ```dotenv
-DISCORD_REDIRECT_URI=https://<machine>.<tailnet>.ts.net/auth/discord/callback
+WEBUI_PUBLIC_URL=https://<machine>.<tailnet>.ts.net
 WEBUI_HTTPS_ONLY=1
 WEBUI_TRUST_PROXY=1
 WEBUI_BIND_ADDRESS=127.0.0.1
 ```
 
-Add the same redirect URL in the Developer Portal (OAuth2 → Redirects), then
-`podman-compose up -d` to apply. Any other HTTPS reverse proxy (Caddy,
-nginx) works the same way: proxy to `127.0.0.1:8490`.
+then `podman-compose up -d` to apply. `WEBUI_PUBLIC_URL` tells the dashboard
+which https address is really yours, so its form submits are accepted behind
+the proxy. Any other HTTPS reverse proxy (Caddy, nginx) works the same way:
+proxy to `127.0.0.1:8490`.
 
 ## 5. Logs
 
@@ -224,8 +233,7 @@ podman-compose --profile music up -d
 cd ~/Reedmuhn-bot
 sh scripts/backup-db.sh                       # always back up first
 git pull
-podman-compose --profile music build
-podman-compose --profile music up -d          # recreates changed containers
+podman-compose --profile music up -d --build  # rebuilds and recreates changed containers
 podman logs --tail 50 mybot                   # check "Cogs: ... loaded"
 ```
 
@@ -233,7 +241,7 @@ The database schema upgrades itself on start (new tables/columns are added;
 nothing is dropped). To roll back: `git checkout <previous-commit>`, rebuild,
 and restore the backup you took if the new version changed data.
 
-Using published images instead of building: `podman-compose pull && podman-compose up -d`.
+This build has no published images - always build from the source (`--build`).
 
 ## 8. Shutdown behaviour
 
@@ -252,7 +260,7 @@ handles SIGTERM itself. SQLite in WAL mode is crash-safe even on a hard kill.
 | Podman compatibility | ✅ Fixed (fully-qualified image names); SELinux labels (`:z`/`:Z`) present |
 | Secrets handling | ✅ `.env` only, never baked into images, redacted from logs |
 | Backups | ✅ Script + timer above (manual setup) |
-| Dashboard auth | ✅ Discord OAuth, CSRF, per-server permission re-checks |
+| Dashboard auth | ✅ Shared password (constant-time compare, per-IP lockout), CSRF, server-ID re-checks. One password = one all-access admin, so keep it off the open internet. |
 | Single-host design | ⚠️ One bot process, one SQLite file. Fine for a hobby/community bot on one machine; not designed for sharding or multiple replicas. |
 | Unhealthy ≠ restart | ⚠️ Podman marks a container unhealthy but compose can't express "restart on unhealthy". A crash still restarts it. |
 | Live Discord / Lavalink testing | ⚠️ Not performed in this audit (no credentials or Lavalink available). See `AUDIT.md`. |

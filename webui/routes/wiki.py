@@ -1,27 +1,19 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Wiki pages for the dashboard.
 
 Read-only: one index page and one page per topic, selected with ?topic=.
-A query parameter rather than a sub-path keeps these inside the single-segment
-page names the Staff access level is allowed to open (see STAFF_PAGES in
-main.py), so no change to the access check is needed.
 """
 from __future__ import annotations
 
 from fastapi import HTTPException, Request
 
 from main import *  # noqa: F401,F403 - shares app/db/templates/helpers with main.py
-from main import STAFF_PAGES  # noqa: F401 - names a bare `import *` doesn't re-export
 
 from wiki_pages import BY_SLUG, TOPICS, commands_for, grouped_topics, neighbors, search_topics, section_anchor
 
 
 def _can_open(request: Request, page) -> bool:
-    if page is None:
-        return False
-    if getattr(request.state, "guild_level", "full") == "staff":
-        return page in STAFF_PAGES
-    return True
+    return page is not None
 
 
 @app.get("/guild/{guild_id}/wiki")

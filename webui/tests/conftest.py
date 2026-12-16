@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Shared setup for the WebUI security tests.
 
 Everything runs against a throwaway SQLite database and a throwaway password.

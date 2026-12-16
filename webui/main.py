@@ -1,10 +1,12 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Web dashboard for the bot. Reads and writes the exact same bot.db file
 the Discord bot uses (via a mounted volume, see docker-compose.yml).
 
-The dashboard uses Discord OAuth2 identity and per-user guild permissions.
-The bot may be installed in many servers; each user only sees servers where
-they have Manage Server/Administrator access and the bot is installed.
+The dashboard uses a single shared-password login (WEBUI_PASSWORD). It does
+not need Discord OAuth, a public domain, or a Discord redirect URL, so it
+works fine on a home LAN. Whoever knows the password can manage every server
+the bot is in, so keep it private and don't expose the dashboard to the
+internet without HTTPS in front of it.
 
 Pages live under /guild/{guild_id}/<page> as separate routes (not anchor
 links on one long page) so each section gets its own URL, its own back
@@ -41,6 +43,7 @@ from core.redis_client import RedisClient
 from core.safe_feed import validate_feed_url
 
 SESSION_TTL_SECONDS = 12 * 60 * 60
+DASHBOARD_ADMIN_NAME = "Dashboard Admin"
 
 MONTH_NAMES = [
     "", "January", "February", "March", "April", "May", "June",
@@ -289,29 +292,18 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
 
-def _nav_visible(items, level):
-    """Sidebar entries a viewer may see. Staff only get the pages they can open."""
-    if level != "staff":
-        return items
-    return [item for item in items if item[0] in STAFF_PAGES]
-
-
-templates.env.filters["nav_visible"] = _nav_visible
-# AGPLv3 section 13: the dashboard offers the running copy's source. Forks set
+# The dashboard links to the source (GPL v2 or later). Forks can set
 # SOURCE_CODE_URL to their own repo (mirrors cogs/utility/source.py).
 templates.env.globals["source_url"] = (
     os.getenv("SOURCE_CODE_URL", "").strip() or "https://github.com/Reedman27/Reedmuhn-bot"
 )
 
 
-DISCORD_CLIENT_ID = os.environ.get("DISCORD_CLIENT_ID", "").strip()
-DISCORD_CLIENT_SECRET = os.environ.get("DISCORD_CLIENT_SECRET", "").strip()
-DISCORD_REDIRECT_URI = os.environ.get("DISCORD_REDIRECT_URI", "").strip()
-DISCORD_API = "https://discord.com/api/v10"
-OAUTH_CONFIGURED = bool(DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET and DISCORD_REDIRECT_URI)
-# Optional local-only compatibility mode for development. Production compose
-# requires OAuth credentials and does not pass WEBUI_PASSWORD.
+# The one shared dashboard password. No password configured = refuse to start,
+# rather than silently serving an open (or unusable) dashboard.
 WEBUI_PASSWORD = os.environ.get("WEBUI_PASSWORD", "")
+if not WEBUI_PASSWORD:
+    raise RuntimeError("WEBUI_PASSWORD is not configured. Set WEBUI_PASSWORD in .env.")
 
 
 def is_authed(request: Request) -> bool:
@@ -326,19 +318,10 @@ def is_authed(request: Request) -> bool:
 
 
 TRUST_PROXY = _env_flag("WEBUI_TRUST_PROXY")
+# Optional: the public https:// address of the dashboard when it sits behind a
+# TLS-terminating reverse proxy, so form POSTs from that origin are accepted.
+WEBUI_PUBLIC_URL = os.environ.get("WEBUI_PUBLIC_URL", "").strip()
 HTTP_TIMEOUT = aiohttp.ClientTimeout(total=10)
-
-# How long a user's Discord guild list is reused before asking Discord again.
-# Without this every page view and every form POST hit Discord's API, which
-# rate-limits quickly and then locks people out of servers they can manage.
-# Demoting someone in Discord therefore takes up to GUILD_CACHE_TTL seconds to
-# be noticed. If Discord is briefly unreachable, a cached answer up to
-# GUILD_CACHE_STALE_GRACE seconds old is still used rather than failing open.
-GUILD_CACHE_TTL = 60
-GUILD_CACHE_STALE_GRACE = 300
-_guild_cache: dict[str, tuple[float, list[dict]]] = {}
-_session_locks: dict[str, asyncio.Lock] = {}
-
 
 def _origin_of(url: str) -> tuple[str, str]:
     parts = urlsplit(url)
@@ -351,12 +334,12 @@ def _allowed_origins(request: Request) -> set[tuple[str, str]]:
     Behind a TLS-terminating proxy (Tailscale Funnel, Caddy, nginx) the app only
     sees plain http, so ``request.base_url`` says ``http://host`` while the
     browser correctly sends ``Origin: https://host`` - and every POST would be
-    rejected. The OAuth redirect URI is the one place the operator already
-    declared the real public origin, so trust that as well.
+    rejected. Set WEBUI_PUBLIC_URL (e.g. https://dash.example.com) to declare
+    the real public origin and it is trusted as well.
     """
     allowed = {_origin_of(str(request.base_url))}
-    if DISCORD_REDIRECT_URI:
-        allowed.add(_origin_of(DISCORD_REDIRECT_URI))
+    if WEBUI_PUBLIC_URL:
+        allowed.add(_origin_of(WEBUI_PUBLIC_URL))
     return allowed
 
 
@@ -366,190 +349,22 @@ def _safe_equal(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
-def _forget_session(session_id: str) -> None:
-    _guild_cache.pop(session_id, None)
-    _session_locks.pop(session_id, None)
-
-
 def _current_identity(request: Request) -> tuple[Optional[str], Optional[str]]:
-    """(discord_user_id, username) of the signed-in user, or (None, None)."""
-    session_id = request.session.get("session_id")
-    if not isinstance(session_id, str):
-        return None, None
-    row = db.get_webui_oauth_token(session_id)
-    if row:
-        return str(row[0]), str(row[1])
-    if request.session.get("auth_mode") == "local-password":
-        return "local", request.session.get("discord_username")
+    """(id, name) of whoever is signed in. There is one shared login, so one identity."""
+    if isinstance(request.session.get("session_id"), str):
+        return "local", DASHBOARD_ADMIN_NAME
     return None, None
 
 
-def _is_local_admin(request: Request) -> bool:
-    return request.session.get("auth_mode") == "local-password" and not OAUTH_CONFIGURED
-
-
-# What the "staff" access level can reach. Everything else (settings, automod,
-# emergency tools, integrations, access control...) is full-access only.
-# Pages are GET sections; actions are "section/sub" POST paths.
-STAFF_PAGES = frozenset({
-    "", "quickstart", "search", "moderation", "moderationqueue", "reports",
-    "tickets", "modmail", "suggestions", "staffstats", "wiki",
-})
-STAFF_ACTIONS = frozenset({
-    "moderation/purge", "moderation/clear-warns", "moderation/add-warn", "moderation/remove-warn",
-    "moderation/warn-notes", "moderation/case-edit", "moderation/case-void",
-    "moderation/tempbans/unban", "moderation/action", "moderationqueue/decide",
-    "reports/status", "reports/dismiss", "reports/resolve", "suggestions/status",
-    "tickets/close", "modmail/unblock",
-})
-
-
-def _dashboard_level(guild_id_raw: str, user_id: str, is_owner: bool, is_manager: bool) -> tuple[Optional[str], bool]:
-    """(level, can_manage_access) for one user in one server, or (None, False).
-
-    The server owner always gets in. Administrators / Manage Server members get
-    in unless the owner has narrowed access to named people only. Anyone listed
-    on the Dashboard Access page gets the level they were given.
-    """
-    if is_owner:
-        return "full", True
-    try:
-        gid = int(guild_id_raw)
-    except ValueError:
-        return None, False
-    # A name on the access list wins over Discord permissions, so an
-    # Administrator can be deliberately kept to the trimmed Staff view.
-    granted = db.get_dashboard_access_level(gid, user_id)
-    if granted:
-        return granted, False
-    if is_manager and db.get_dashboard_managers_allowed(gid):
-        return "full", True
-    return None, False
-
-
-async def _fetch_guild_access(session_id: str) -> Optional[list[dict]]:
-    """Ask Discord which servers this session's user may manage.
-
-    Returns the list on success, ``[]`` when access is definitively gone (the
-    session is revoked), or ``None`` for a transient failure (rate limit,
-    Discord outage, network) so the caller can decide what to do.
-    """
-    token_row = db.get_webui_oauth_token(session_id)
-    if not token_row:
-        return []
-    user_id, username, access_token, refresh_token, expires_at = token_row
-    try:
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as client:
-            if int(expires_at) <= int(time.time()) + 60:
-                async with client.post(f"{DISCORD_API}/oauth2/token", data={
-                    "client_id": DISCORD_CLIENT_ID,
-                    "client_secret": DISCORD_CLIENT_SECRET,
-                    "grant_type": "refresh_token",
-                    "refresh_token": refresh_token,
-                }, headers={"Content-Type": "application/x-www-form-urlencoded"}) as response:
-                    if response.status in (400, 401):
-                        # invalid_grant: the user revoked the app or the token
-                        # was rotated elsewhere. End the session cleanly.
-                        db.revoke_webui_session(session_id)
-                        return []
-                    if response.status != 200:
-                        return None
-                    refreshed = await response.json()
-                access_token = refreshed["access_token"]
-                refresh_token = refreshed.get("refresh_token", refresh_token)
-                db.save_webui_oauth_token(session_id, user_id, username, access_token,
-                                          refresh_token, int(time.time()) + int(refreshed.get("expires_in", 3600)))
-            async with client.get(f"{DISCORD_API}/users/@me/guilds",
-                                  headers={"Authorization": f"Bearer {access_token}"}) as response:
-                if response.status == 401:
-                    db.revoke_webui_session(session_id)
-                    return []
-                if response.status != 200:
-                    return None
-                guilds = await response.json()
-    except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, ValueError, TypeError):
-        return None
-    # Discord permission bitfield: ADMINISTRATOR=0x8, MANAGE_GUILD=0x20.
-    accessible = []
-    for guild in guilds if isinstance(guilds, list) else []:
-        if not isinstance(guild, dict):
-            continue
-        try:
-            permissions = int(guild.get("permissions", "0"))
-        except (TypeError, ValueError):
-            permissions = 0
-        gid_raw = str(guild.get("id", ""))
-        level, can_grant = _dashboard_level(
-            gid_raw, str(user_id), guild.get("owner") is True, bool(permissions & (0x8 | 0x20)),
-        )
-        if level:
-            accessible.append({
-                "id": gid_raw, "name": str(guild.get("name", "")),
-                "level": level, "can_grant": can_grant,
-            })
-    return accessible
-
-
-async def discord_guild_access(request: Request) -> list[dict]:
-    """The servers the current user may manage, per Discord.
-
-    Tokens are stored server-side in SQLite, never in the signed browser cookie.
-    Results are cached per session for GUILD_CACHE_TTL seconds, and a per-session
-    lock stops concurrent requests from refreshing the same (rotating) refresh
-    token twice, which would invalidate the session.
-    """
-    session_id = request.session.get("session_id")
-    if not isinstance(session_id, str):
-        return []
-    if _is_local_admin(request):
-        return [{"id": str(gid), "name": name, "level": "full", "can_grant": True} for gid, name in db.list_bot_guilds()]
-
-    cached = _guild_cache.get(session_id)
-    if cached and time.monotonic() - cached[0] < GUILD_CACHE_TTL:
-        return cached[1]
-    lock = _session_locks.setdefault(session_id, asyncio.Lock())
-    async with lock:
-        cached = _guild_cache.get(session_id)
-        if cached and time.monotonic() - cached[0] < GUILD_CACHE_TTL:
-            return cached[1]
-        result = await _fetch_guild_access(session_id)
-        if result is None:
-            if cached and time.monotonic() - cached[0] < GUILD_CACHE_STALE_GRACE:
-                return cached[1]
-            return []
-        if not result and not db.get_webui_oauth_token(session_id):
-            _forget_session(session_id)
-            return []
-        _guild_cache[session_id] = (time.monotonic(), result)
-        if len(_guild_cache) > 2000:
-            oldest = sorted(_guild_cache.items(), key=lambda kv: kv[1][0])[:500]
-            for key, _ in oldest:
-                _forget_session(key)
-        return result
-
-
 async def accessible_guild_ids(request: Request) -> set[int]:
-    return {int(g["id"]) for g in await discord_guild_access(request) if g.get("id", "").isdigit()}
-
-
-async def _revoke_discord_tokens(access_token: str, refresh_token: str) -> None:
-    """Best-effort: tell Discord to invalidate this session's tokens on logout."""
-    try:
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as client:
-            for token, hint in ((access_token, "access_token"), (refresh_token, "refresh_token")):
-                async with client.post(f"{DISCORD_API}/oauth2/token/revoke", data={
-                    "client_id": DISCORD_CLIENT_ID,
-                    "client_secret": DISCORD_CLIENT_SECRET,
-                    "token": token,
-                    "token_type_hint": hint,
-                }, headers={"Content-Type": "application/x-www-form-urlencoded"}):
-                    pass
-    except (aiohttp.ClientError, asyncio.TimeoutError):
-        pass
+    """Every server the bot is in. One shared password means one all-access admin,
+    so there are no per-user permission checks."""
+    return {int(gid) for gid, _name in db.list_bot_guilds()}
 
 
 async def require_auth(request: Request):
-    """Require Discord OAuth and enforce per-user Manage Server access."""
+    """Require the dashboard password, and that a /guild/<id> URL names a server
+    the bot is actually in (so a hand-edited ID can't reach anything)."""
     if not is_authed(request):
         return RedirectResponse("/login", status_code=303)
     parts = request.url.path.split("/", 3)
@@ -558,22 +373,9 @@ async def require_auth(request: Request):
             guild_id = int(parts[2])
         except ValueError:
             guild_id = None
-        entries = {int(g["id"]): g for g in await discord_guild_access(request) if g.get("id", "").isdigit()}
-        entry = entries.get(guild_id) if guild_id is not None else None
-        if entry is None or not db.is_bot_in_guild(guild_id):
+        if guild_id is None or not db.is_bot_in_guild(guild_id):
             request.session.pop("guild_id", None)
             return RedirectResponse("/?error=no_permission", status_code=303)
-        request.state.guild_level = entry.get("level", "full")
-        request.state.can_grant_access = bool(entry.get("can_grant"))
-        if request.state.guild_level == "staff":
-            rest = parts[3] if len(parts) > 3 else ""
-            section, _, sub = rest.partition("/")
-            if request.method in ("GET", "HEAD"):
-                permitted = section in STAFF_PAGES and not sub
-            else:
-                permitted = f"{section}/{sub.rstrip('/')}" in STAFF_ACTIONS
-            if not permitted:
-                return RedirectResponse(f"/guild/{guild_id}?error=staff_only", status_code=303)
     return None
 
 
@@ -703,23 +505,15 @@ async def login_form(request: Request):
     error_message = {
         "failed": "Incorrect password. Please try again.",
         "locked": "Too many failed attempts. Try again in a few minutes.",
-        "oauth": "Discord sign-in failed. Please try again.",
-        "config": "Discord OAuth is not configured on this dashboard yet.",
-        "denied": "Discord authorization was cancelled.",
     }.get(error)
-    return templates.TemplateResponse(request, "login.html", {
-        "error": error_message,
-        "oauth_configured": OAUTH_CONFIGURED,
-        "legacy_password_enabled": bool(WEBUI_PASSWORD) and not OAUTH_CONFIGURED,
-    })
+    return templates.TemplateResponse(request, "login.html", {"error": error_message})
 
 
 @app.post("/login")
 async def login_submit(request: Request, password: str = Form(...)):
     if is_locked_out(request):
         return RedirectResponse("/login?error=locked", status_code=303)
-    if OAUTH_CONFIGURED or not WEBUI_PASSWORD:
-        return RedirectResponse("/login?error=oauth", status_code=303)
+    # Compare bytes: hmac.compare_digest() raises TypeError for non-ASCII str.
     if not hmac.compare_digest(password.encode("utf-8"), WEBUI_PASSWORD.encode("utf-8")):
         record_failed_login(request)
         db.record_webui_login(_client_ip(request), False)
@@ -732,85 +526,16 @@ async def login_submit(request: Request, password: str = Form(...)):
     session_id = secrets.token_urlsafe(32)
     db.create_webui_session(session_id, SESSION_TTL_SECONDS)
     request.session.update({"authenticated": True, "session_id": session_id,
-                             "auth_mode": "local-password", "discord_username": "Local Dashboard Admin"})
+                            "discord_username": DASHBOARD_ADMIN_NAME})
     db.record_webui_login(_client_ip(request), True)
     return RedirectResponse("/", status_code=303)
-
-
-@app.get("/auth/discord")
-async def discord_oauth_start(request: Request):
-    if not OAUTH_CONFIGURED:
-        return RedirectResponse("/login?error=config", status_code=303)
-    state = secrets.token_urlsafe(32)
-    request.session["oauth_state"] = state
-    from urllib.parse import urlencode
-    params = urlencode({
-        "client_id": DISCORD_CLIENT_ID,
-        "redirect_uri": DISCORD_REDIRECT_URI,
-        "response_type": "code",
-        "scope": "identify guilds",
-        "state": state,
-    })
-    return RedirectResponse(f"https://discord.com/oauth2/authorize?{params}", status_code=303)
-
-
-@app.get("/auth/discord/callback")
-async def discord_oauth_callback(request: Request, code: str = "", state: str = "", error: str = ""):
-    expected_state = request.session.pop("oauth_state", None)
-    if error:
-        return RedirectResponse("/login?error=denied", status_code=303)
-    if not OAUTH_CONFIGURED or not code or not isinstance(expected_state, str) or not _safe_equal(expected_state, state):
-        return RedirectResponse("/login?error=oauth", status_code=303)
-    try:
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as client:
-            async with client.post(f"{DISCORD_API}/oauth2/token", data={
-                "client_id": DISCORD_CLIENT_ID,
-                "client_secret": DISCORD_CLIENT_SECRET,
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": DISCORD_REDIRECT_URI,
-            }, headers={"Content-Type": "application/x-www-form-urlencoded"}) as response:
-                if response.status != 200:
-                    return RedirectResponse("/login?error=oauth", status_code=303)
-                token = await response.json()
-            # Both scopes are required: "guilds" drives every permission check.
-            if not {"identify", "guilds"} <= set(str(token.get("scope", "")).split()):
-                return RedirectResponse("/login?error=oauth", status_code=303)
-            async with client.get(f"{DISCORD_API}/users/@me", headers={
-                "Authorization": f"Bearer {token['access_token']}"}) as response:
-                if response.status != 200:
-                    return RedirectResponse("/login?error=oauth", status_code=303)
-                user = await response.json()
-        old_session_id = request.session.get("session_id")
-        if isinstance(old_session_id, str):
-            db.revoke_webui_session(old_session_id)
-            _forget_session(old_session_id)
-        request.session.clear()
-        session_id = secrets.token_urlsafe(32)
-        db.create_webui_session(session_id, SESSION_TTL_SECONDS)
-        username = user.get("global_name") or user.get("username") or "Discord user"
-        db.save_webui_oauth_token(session_id, str(user["id"]), username,
-                                  token["access_token"], token["refresh_token"],
-                                  int(time.time()) + int(token.get("expires_in", 3600)))
-        request.session["authenticated"] = True
-        request.session["session_id"] = session_id
-        request.session["discord_username"] = username
-        db.record_webui_login(_client_ip(request), True, str(user["id"]), username)
-        return RedirectResponse("/", status_code=303)
-    except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, ValueError, TypeError, AttributeError):
-        db.record_webui_login(_client_ip(request), False)
-        return RedirectResponse("/login?error=oauth", status_code=303)
 
 
 @app.post("/logout")
 async def logout(request: Request):
     session_id = request.session.get("session_id")
     if isinstance(session_id, str):
-        token_row = db.get_webui_oauth_token(session_id)
-        db.revoke_webui_session(session_id)  # also deletes the stored OAuth tokens
-        _forget_session(session_id)
-        if token_row and OAUTH_CONFIGURED:
-            await _revoke_discord_tokens(token_row[2], token_row[3])
+        db.revoke_webui_session(session_id)
     request.session.clear()
     return RedirectResponse("/login", status_code=303)
 
@@ -841,20 +566,9 @@ async def dashboard_settings_page(request: Request):
 async def dashboard_log_page(request: Request):
     if not is_authed(request):
         return RedirectResponse("/login", status_code=303)
-    # Multi-server dashboard: a signed-in Discord user may hold no server access
-    # at all, so this page must only show their own sign-ins and the actions
-    # taken in servers they can manage - never other people's IPs or servers.
-    user_id, _name = _current_identity(request)
-    if _is_local_admin(request):
-        login_rows = db.list_webui_login_events(50)
-        action_rows = db.list_webui_action_log(100)
-    else:
-        login_rows = db.list_webui_login_events(50, user_id=user_id)
-        full_ids = {
-            int(g["id"]) for g in await discord_guild_access(request)
-            if g.get("id", "").isdigit() and g.get("level", "full") == "full"
-        }
-        action_rows = db.list_webui_action_log(100, guild_ids=full_ids)
+    # One shared login, so the admin sees every sign-in and every action.
+    login_rows = db.list_webui_login_events(50)
+    action_rows = db.list_webui_action_log(100)
     logins = [
         {"created_at": datetime.fromtimestamp(row[0]).strftime("%Y-%m-%d %H:%M:%S"), "ip": row[1], "success": bool(row[2])}
         for row in login_rows
@@ -863,8 +577,7 @@ async def dashboard_log_page(request: Request):
         {
             "created_at": datetime.fromtimestamp(row[0]).strftime("%Y-%m-%d %H:%M:%S"), "guild_id": row[1],
             "guild_name": (db.get_guild_name(row[1]) if row[1] else None),
-            # Other admins' IP addresses stay private; you only see your own.
-            "ip": row[2] if (_is_local_admin(request) or row[7] == user_id) else "hidden",
+            "ip": row[2],
             "user": row[6] or "Unknown",
             "method": row[3], "path": row[4], "status_code": row[5],
         }
@@ -890,8 +603,7 @@ async def home(request: Request):
     if guild_id:
         return RedirectResponse(f"/guild/{guild_id}", status_code=303)
 
-    allowed_ids = await accessible_guild_ids(request)
-    accessible_guilds = [g for g in db.list_bot_guilds() if int(g[0]) in allowed_ids]
+    accessible_guilds = list(db.list_bot_guilds())
     error = request.query_params.get("error")
     return templates.TemplateResponse(
         request, "pick_guild.html",
@@ -1061,13 +773,6 @@ CASE_ACTION_LABELS = {
     "tempban": "Temporary Ban",
     "timeout": "Timeout",
 }
-
-# ---- dashboard access (who may open this dashboard, and how much of it) ----
-
-def _require_can_grant(request: Request) -> None:
-    if not getattr(request.state, "can_grant_access", False):
-        raise HTTPException(status_code=403, detail="Only the server owner or an Administrator can change dashboard access.")
-
 
 # ---- permission security scanner ----
 # Discord permission bitfield values (from the API's permission flags -
@@ -1287,7 +992,7 @@ AUTOMOD_MAX_TIMEOUT_SECONDS = 28 * 86400
 # ---- talk as the bot ----
 # Whoever's logged into the dashboard can compose a message and have the
 # bot send it into a text channel. The selected server is protected by the
-# Discord OAuth permission check in require_auth.
+# dashboard password check in require_auth.
 
 
 # ---- verification ----

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """AutoMod settings: detection config, invite-link controls, escalation tiers, exemption roles."""
 import logging
 import time

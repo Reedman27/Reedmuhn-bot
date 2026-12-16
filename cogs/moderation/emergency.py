@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Emergency Control Center - a handful of blunt, high-blast-radius actions
 for an active raid or incident: lock every text channel, revoke every
 invite link, or mass-timeout a whole role at once.

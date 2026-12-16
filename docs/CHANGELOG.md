@@ -1,15 +1,29 @@
 # Changelog
 
-## 2026-12-16 - relicensed to AGPLv3-or-later
+## 2026-12-16 - password-login edition (this branch)
 
-- **License change:** new releases are under the GNU AGPL v3 or later instead
-  of MIT. Forks stay welcome; closed-source forks are not. Earlier MIT-licensed
-  copies stay MIT. Bundled Vocard/Sapphire/Lavalink code keeps its MIT notices.
-- **New:** `/source` command and a *Source code* link in the dashboard sidebar,
-  which offer the running copy's source (AGPLv3 section 13). Forks set
-  `SOURCE_CODE_URL` to their own repo.
-- Added `# SPDX-License-Identifier: AGPL-3.0-or-later` headers to Reedmuhn's
-  own Python files.
+This branch was cut from `main` and has the Discord login removed, so the
+dashboard is protected by one shared password instead. It is a lightly
+maintained snapshot; `main` stays the actively developed edition.
+
+- **Login:** the dashboard uses `WEBUI_PASSWORD` only. Removed Discord OAuth
+  (`/auth/discord*`, token storage use, guild-list lookups), the Staff / Full
+  access levels and the Dashboard Access page. Whoever has the password is one
+  all-access admin for every server the bot is in. The dashboard refuses to
+  start without a password.
+- **New setting:** `WEBUI_PUBLIC_URL`, the dashboard's public https address
+  behind a TLS-terminating reverse proxy (replaces the old use of the OAuth
+  redirect URL for the origin check).
+- **Compose:** requires `WEBUI_PASSWORD` instead of the three `DISCORD_CLIENT_*`
+  / `DISCORD_REDIRECT_URI` values. Image names are `:bot-password` and
+  `:webui-password` so they never pull `main`'s images; there are no published
+  images for this branch (build with `--build`). CI never publishes from it.
+- **License:** this branch is GPL v2 or later (it was MIT, then AGPL on `main`).
+  Bundled Vocard/Sapphire/Lavalink code keeps its MIT notices.
+- **Kept from `main`:** `/source` and the dashboard's *Source code* link (point
+  `SOURCE_CODE_URL` at your fork), and `# SPDX-License-Identifier:
+  GPL-2.0-or-later` headers on Reedmuhn's own Python files.
+- Docs, Wiki ("Dashboard Login" replaces "Dashboard Access") and tests updated.
 
 ## 2026-12-09 - AutoMod banned-word false positives
 

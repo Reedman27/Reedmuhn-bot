@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Member reports. Any member can flag another with /report; staff triage
 them on the dashboard's Reports page (mark reviewing, resolve - optionally
 by issuing a warning through the same form, which links the two records -

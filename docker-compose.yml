@@ -3,7 +3,7 @@
 # ambiguous short names when there is no terminal to ask on.
 services:
   discord-bot:
-    image: docker.io/${DOCKERHUB_USERNAME:-reedman27}/reedmuhn-bot:bot
+    image: docker.io/${DOCKERHUB_USERNAME:-reedman27}/reedmuhn-bot:bot-password
     build: .
     container_name: mybot
     restart: unless-stopped
@@ -98,16 +98,15 @@ services:
       start_period: 90s
 
   webui:
-    image: docker.io/${DOCKERHUB_USERNAME:-reedman27}/reedmuhn-bot:webui
+    image: docker.io/${DOCKERHUB_USERNAME:-reedman27}/reedmuhn-bot:webui-password
     build:
       context: .
       dockerfile: webui/Dockerfile
     container_name: mybot-webui
     restart: unless-stopped
     environment:
-      - DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID:?DISCORD_CLIENT_ID_required_in_.env}
-      - DISCORD_CLIENT_SECRET=${DISCORD_CLIENT_SECRET:?DISCORD_CLIENT_SECRET_required_in_.env}
-      - DISCORD_REDIRECT_URI=${DISCORD_REDIRECT_URI:?DISCORD_REDIRECT_URI_required_in_.env}
+      - WEBUI_PASSWORD=${WEBUI_PASSWORD:?WEBUI_PASSWORD_required_in_.env}
+      - WEBUI_PUBLIC_URL=${WEBUI_PUBLIC_URL:-}
       - DB_PATH=/app/data/bot.db
       - WEBUI_HTTPS_ONLY=${WEBUI_HTTPS_ONLY:-0}
       - WEBUI_TRUST_PROXY=${WEBUI_TRUST_PROXY:-0}

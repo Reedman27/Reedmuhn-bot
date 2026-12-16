@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """YouTube notifications, AI integrations and per-guild music settings."""
 import json
 import logging

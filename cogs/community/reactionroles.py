@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Reaction roles: an admin binds an emoji on a specific message to a role.
 Members who react with that emoji get the role; removing the reaction takes
 it back away. Implemented on the raw reaction events (not the cached

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Automod detection logic, ported from YAGPDB's automod/triggers.go. The
 algorithms here are deliberately kept as plain functions with no discord.py
 objects involved, mirroring the approach in core/utils.py's tempnick_self_allowed

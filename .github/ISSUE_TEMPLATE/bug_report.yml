@@ -12,7 +12,6 @@ body:
     attributes:
       label: Where are you using Reedmuhn?
       options:
-        - Hosted instance (serverhat.tail973a97.ts.net)
         - Self-hosted with Docker
         - Self-hosted with Podman
         - Running from source (development)
@@ -30,7 +29,7 @@ body:
       options:
         - Discord bot / slash command
         - Dashboard
-        - Sign-in (Discord OAuth2)
+        - Dashboard login (password)
         - Music / Lavalink
         - Installation / containers
         - Other

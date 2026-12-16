@@ -29,9 +29,7 @@ Legend: **Required** = the stack refuses to start without it.
 | Variable | Read by | What it is | Where to get it |
 |---|---|---|---|
 | `DISCORD_TOKEN` | bot | The bot's login token. | Developer Portal → your app → **Bot** → *Reset Token*. |
-| `DISCORD_CLIENT_ID` | webui | OAuth2 client ID (dashboard sign-in). | Developer Portal → **OAuth2** → *Client ID*. |
-| `DISCORD_CLIENT_SECRET` | webui | OAuth2 client secret. | Developer Portal → **OAuth2** → *Reset Secret*. |
-| `DISCORD_REDIRECT_URI` | webui | Where Discord sends people back after sign-in. **Must exactly match** a Redirect in the Developer Portal and end in `/auth/discord/callback`. | You choose it. Examples: `http://192.168.1.50:8490/auth/discord/callback` (LAN only) or `https://bot.example.ts.net/auth/discord/callback` (Tailscale Funnel / reverse proxy). |
+| `WEBUI_PASSWORD` | webui | The dashboard password. One shared login: there is **no** Discord sign-in, OAuth app or redirect URL to set up. Anyone with it can manage every server the bot is in, so make it long and random. | You choose it, e.g. `openssl rand -base64 24`. |
 
 Compose prints e.g. `DISCORD_TOKEN_required_in_.env` and stops if one is empty.
 
@@ -42,7 +40,7 @@ Compose prints e.g. `DISCORD_TOKEN_required_in_.env` and stops if one is empty.
 | `WEBUI_HTTPS_ONLY` | `0` | webui | `1` marks the login cookie *Secure*. Set to `1` whenever people reach the dashboard over **https** (Tailscale Funnel, Caddy, nginx). Leave `0` for plain `http://` on your LAN, or login will not stick. |
 | `WEBUI_TRUST_PROXY` | `0` | webui | `1` = trust `X-Forwarded-For` for client IPs in logs/lockout. Only safe when the dashboard port is **not** reachable directly - pair with `WEBUI_BIND_ADDRESS=127.0.0.1`. |
 | `WEBUI_BIND_ADDRESS` | `0.0.0.0` | compose | Host interface that publishes port **8490**. `127.0.0.1` = only this machine (use behind a reverse proxy / SSH tunnel). |
-| `WEBUI_PASSWORD` | *(unset)* | webui | **Development only.** A local password login used only when OAuth is *not* configured. Compose deliberately does not pass it to the container. |
+| `WEBUI_PUBLIC_URL` | *(blank)* | webui | Only behind a TLS-terminating reverse proxy: the dashboard's public address (e.g. `https://dash.example.com`), so form submits from that address are accepted. Leave blank on a plain LAN. |
 
 ## 3. Bot behaviour (optional)
 
@@ -51,7 +49,7 @@ Compose prints e.g. `DISCORD_TOKEN_required_in_.env` and stops if one is empty.
 | `DEV_GUILD_ID` | *(blank)* | A server ID. Slash commands sync **instantly** to that one server instead of globally (global sync can take up to an hour). Good while testing. Note: commands synced globally earlier still exist, so you may briefly see duplicates in that server. |
 | `BOOT_LOG_CHANNEL_ID` | *(blank)* | Channel ID where the bot posts a start-up report listing every feature module it loaded or failed to load. Use a private staff channel. |
 | `DISABLED_COGS` | *(blank)* | Comma-separated features to skip, by file or `folder.file`, e.g. `music,fun.polls`. |
-| `SOURCE_CODE_URL` | *(blank)* | Where `/source` and the dashboard's "Source code" link point. Blank = the upstream repo. **If you fork and modify Reedmuhn and run it for other people, set this to your own fork** - the AGPLv3 (section 13) requires you to offer those users your modified source. |
+| `SOURCE_CODE_URL` | *(blank)* | Where `/source` and the dashboard's "Source code" link point. Blank = the upstream repo. If you fork and change it, set this to your own fork so the link leads to the code that is actually running. |
 | `FEED_RETENTION_DAYS` | `0` | Also delete Channel Feed rows older than N days (`0` = only the built-in caps). |
 | `LOG_MAX_BYTES` | `10485760` | Size of each rotated log file in `data/logs/` (10 MB). |
 | `LOG_BACKUP_COUNT` | `10` | How many rotated log files to keep. |

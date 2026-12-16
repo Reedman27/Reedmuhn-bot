@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Source-level guardrails for deployment secrets and CI supply-chain pins."""
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_compose_requires_exposed_service_secrets():
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     # No well-known default passwords: every secret must be set explicitly.
-    for secret in ("DISCORD_TOKEN", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "DISCORD_REDIRECT_URI"):
+    for secret in ("DISCORD_TOKEN", "WEBUI_PASSWORD"):
         assert f"${{{secret}:?{secret}_required_in_.env}}" in compose
     assert "youshallnotpass" not in compose
 

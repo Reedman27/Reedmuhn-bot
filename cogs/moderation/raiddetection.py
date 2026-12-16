@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Raid detection - watches join velocity (joins per rolling window) the
 same way antinuke.py watches audit-log bursts, and reacts once a
 configurable threshold is crossed within the window. Also checks account

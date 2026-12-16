@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """WebUI -> Discord moderation action queue.
 
 The dashboard is a separate process, so destructive Discord actions requested

@@ -3,10 +3,11 @@
 This guide takes a Linux machine from nothing to a running Reedmuhn bot with
 its web dashboard, using containers. Commands can be copy-pasted.
 
-> **Just want to use Reedmuhn?** You don't need to install anything:
-> [add the bot to your server](https://discord.com/oauth2/authorize?client_id=1535064202979311616&permissions=8&integration_type=0&scope=bot+applications.commands) and use the
-> [hosted dashboard](https://serverhat.tail973a97.ts.net). This guide is for
-> running **your own** copy.
+> **This is the password-login build.** You run your own bot and your own
+> dashboard, and the dashboard is protected by one shared password from your
+> `.env` file. There is no "Sign in with Discord", no hosted instance and no
+> OAuth app to set up. (The Discord-login build with the hosted dashboard lives
+> on the [`main` branch](https://github.com/Reedman27/Reedmuhn-bot).)
 
 Operator reference (services, HTTPS, upgrades, backups): `DEPLOYMENT.md`.
 Every setting: `CONFIGURATION.md`.
@@ -18,7 +19,7 @@ Every setting: `CONFIGURATION.md`.
 | A machine | Linux server, VM, VPS or home PC that stays on. 1 GB RAM is enough without music; add ~1 GB for music. | Yes |
 | A container engine | **Docker** (with the compose plugin) **or** **Podman** (with `podman-compose`). Both work with the same files. | Yes |
 | `git` | To download the code. | Yes |
-| A Discord application | Bot token + OAuth2 credentials (Step 3). Free. | Yes |
+| A Discord application | Just a bot token (Step 3). Free. | Yes |
 | Internet access | Outbound to Discord (and YouTube etc. for music). Nothing needs to be reachable from the internet except, optionally, the dashboard. | Yes |
 | Redis | Started for you by compose. | Included |
 | Lavalink (Java) | Only for music. Runs in its own container - no Java on your machine. | Optional |
@@ -32,10 +33,10 @@ Every setting: `CONFIGURATION.md`.
 | `mybot-redis` | Fast temporary memory (cooldowns, instant dashboard-to-bot signals) | always (the bot survives without it) |
 | `mybot-lavalink` | Audio server for music | only with the `music` profile |
 
-**Platforms.** Linux on x86-64 (amd64) is the tested target and the only
-architecture with pre-built images. Other Linux architectures (e.g. ARM64 /
-Raspberry Pi) can build the images locally (Step 5). Docker Desktop on Windows
-or macOS should work with the same compose file but hasn't been tested.
+**Platforms.** Linux on x86-64 (amd64) is the tested target. This build has
+no pre-built images - you build them from the source you clone (Step 5), which
+works on any architecture, including ARM64 / Raspberry Pi. Docker Desktop on
+Windows or macOS should work with the same compose file but hasn't been tested.
 
 **In this guide, `COMPOSE` means `docker compose` (Docker) or
 `podman-compose` (Podman), and `ENGINE` means `docker` or `podman`.** Where
@@ -87,7 +88,7 @@ git --version
 
 ```bash
 cd ~
-git clone https://github.com/Reedman27/Reedmuhn-bot.git
+git clone -b password-login https://github.com/Reedman27/Reedmuhn-bot.git
 cd Reedmuhn-bot
 mkdir -p data/redis data/lavalink-plugins
 ```
@@ -104,20 +105,7 @@ SQLite database). Podman needs these folders to exist before starting.
      **Presence Intent**, **Server Members Intent**, **Message Content Intent**.
 
      If any of these is off, the bot **will not start** (`PrivilegedIntentsRequired`).
-3. **OAuth2** page (this is what powers "Sign in with Discord" on your dashboard):
-   - Copy **Client ID** -> `DISCORD_CLIENT_ID`.
-   - **Reset Secret**, copy it -> `DISCORD_CLIENT_SECRET`.
-   - Under **Redirects**, add your dashboard's callback URL and **Save Changes**. On a home network:
-
-     ```
-     http://YOUR-SERVER-IP:8490/auth/discord/callback
-     ```
-
-     (`hostname -I | awk '{print $1}'` shows your IP.) If you'll put the
-     dashboard behind HTTPS (recommended for anything public - see
-     `DEPLOYMENT.md`), use that address instead. This exact text is your
-     `DISCORD_REDIRECT_URI`.
-4. **Invite the bot** - OAuth2 -> **URL Generator**:
+3. **Invite the bot** - OAuth2 -> **URL Generator** (this is only how the bot gets into your server; the dashboard doesn't use it):
    - Scopes: **`bot`** and **`applications.commands`**.
    - Bot permissions: **Administrator** is simplest. If you prefer to choose,
      the dashboard Overview later lists important permissions the bot lacks
@@ -125,7 +113,7 @@ SQLite database). Podman needs these folders to exist before starting.
      Messages, View Audit Log, Move Members; invite tracking also needs
      Manage Server).
    - Open the generated URL, pick your server, **Authorize**.
-5. In your server: **Server Settings -> Roles**, drag the bot's role **above**
+4. In your server: **Server Settings -> Roles**, drag the bot's role **above**
    the roles it should manage (mute role, reaction roles, level rewards).
 
 ## Step 4 - Configure `.env`
@@ -140,9 +128,15 @@ Fill in at least (no quotes, no spaces around `=`):
 
 ```dotenv
 DISCORD_TOKEN=paste-your-bot-token
-DISCORD_CLIENT_ID=paste-your-client-id
-DISCORD_CLIENT_SECRET=paste-your-client-secret
-DISCORD_REDIRECT_URI=http://YOUR-SERVER-IP:8490/auth/discord/callback
+WEBUI_PASSWORD=choose-a-long-random-password
+```
+
+`WEBUI_PASSWORD` is what you type on the dashboard login page. Anyone who knows
+it can manage every server the bot is in, so make it long and random - this
+generates one:
+
+```bash
+openssl rand -base64 24
 ```
 
 Recommended while setting up, so commands appear instantly in your server:
@@ -160,29 +154,21 @@ For music, add a password now:
 echo "LAVALINK_PASSWORD=$(openssl rand -hex 24)" >> .env
 ```
 
-## Step 5 - Get the images and start
+## Step 5 - Build the images and start
 
-**Either** use the pre-built images (amd64 only):
-
-```bash
-COMPOSE pull          # e.g. docker compose pull  /  podman-compose pull
-COMPOSE up -d
-```
-
-**or** build from the source you just cloned (any architecture, a few minutes):
+Build from the source you just cloned (a few minutes the first time):
 
 ```bash
-COMPOSE build
-COMPOSE up -d
+COMPOSE up -d --build      # e.g. docker compose up -d --build  /  podman-compose up -d --build
 ```
 
 With music, add `--profile music` to each command, e.g.
 `docker compose --profile music up -d` / `podman-compose --profile music up -d`
 (see Step 7 first).
 
-> Pre-built images contain whatever was last pushed to `main` and passed the
-> tests. If you build locally, don't run `pull` afterwards - it replaces your
-> local build.
+> There are deliberately no pre-built images for this build: the ones on Docker
+> Hub under `:bot` and `:webui` belong to the Discord-login build on `main`
+> and won't work with a password login. Always use `--build`.
 
 ## Step 6 - Check that it works
 
@@ -201,8 +187,8 @@ without music), `Synced ... commands`, `Logged in as ...`.
 | Dashboard | `curl -s http://127.0.0.1:8490/healthz` | `ok` |
 | Discord | type `/ping` in your server | the bot answers |
 
-Open `http://YOUR-SERVER-IP:8490`, click **Continue with Discord**, and pick
-your server. Can't reach it from another computer? Open port 8490 in the
+Open `http://YOUR-SERVER-IP:8490`, enter your `WEBUI_PASSWORD`, and pick your
+server. Can't reach it from another computer? Open port 8490 in the
 firewall:
 
 ```bash
@@ -262,15 +248,15 @@ Then set up backups (`DEPLOYMENT.md`, "Backups").
 
 | Symptom | Fix |
 |---|---|
-| `DISCORD_TOKEN_required_in_.env` | A required line in `.env` is empty. |
+| `DISCORD_TOKEN_required_in_.env` or `WEBUI_PASSWORD_required_in_.env` | A required line in `.env` is empty. |
 | Podman: `short-name ... did not resolve` | Old copy of `docker-compose.yml` - `git pull`. |
 | Podman: `statfs ... no such file or directory` | Create the folders from Step 2. |
-| `exec format error` | Pre-built images are amd64 only - build locally (Step 5). |
+| `exec format error` | An image built for another CPU architecture - rebuild locally with `--build` (Step 5). |
 | Bot log: `PrivilegedIntentsRequired` | Turn on all three intents (Step 3). |
 | Bot log: `Improper token has been passed` | Wrong `DISCORD_TOKEN` - reset and paste again. |
-| Dashboard: "Discord sign-in failed" | `DISCORD_REDIRECT_URI` doesn't exactly match the Redirect in the Developer Portal, or the client secret is wrong. |
-| Signed in but immediately signed out | `WEBUI_HTTPS_ONLY=1` while using plain `http://` - set it to `0`. |
-| Your server isn't listed after sign-in | The bot must be in that server **and** you must own it or have Manage Server / Administrator (or be on its Dashboard Access list). |
+| Dashboard: "Incorrect password" | Check `WEBUI_PASSWORD` in `.env` (no quotes) and recreate the dashboard container after changing it. Five wrong tries lock your address out for a few minutes. |
+| Logged in but immediately logged out | `WEBUI_HTTPS_ONLY=1` while using plain `http://` - set it to `0`. |
+| Your server isn't listed after login | The bot must be in that server. Invite it (Step 3), give it a few seconds to sync, then refresh. |
 | Slash commands don't show up | Set `DEV_GUILD_ID` (instant) or wait up to an hour for global sync; restart Discord. |
 | Can't open files in `data/` as your user (rootless Podman) | Normal - they belong to container users. Use `podman unshare cat data/logs/errors.log`; back up with `scripts/backup-db.sh`. |
 | Music: `Lavalink node unavailable` in the bot log | Lavalink is still starting (wait 1-2 minutes), its plugin folder isn't writable (Step 7.2), or `LAVALINK_PASSWORD` changed - restart with the music profile. |

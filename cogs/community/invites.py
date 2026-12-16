@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Invite tracking - attributes each join to whichever invite code was
 used. Discord's API doesn't tell you directly, so the standard technique
 is to snapshot every invite's use count, wait for a join, take a fresh

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Config snapshots: export/restore of ReedMuhn's own settings tables."""
 import json
 import logging

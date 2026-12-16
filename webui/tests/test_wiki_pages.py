@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """The dashboard Wiki pages: content integrity, rendering and access."""
 from __future__ import annotations
 
@@ -9,13 +9,11 @@ import pytest
 
 import conftest  # noqa: F401
 from conftest import TEST_GUILD_ID
-from test_oauth_multiguild import GUILD_A, discord, login  # noqa: F401
 
 import wiki_pages
 from help_commands import COMMANDS
 
 BASE = f"/guild/{TEST_GUILD_ID}/wiki"
-RANDOM_ID = "9005"
 
 
 # ---- content integrity -------------------------------------------------------
@@ -61,8 +59,7 @@ def test_dashboard_pages_named_by_topics_exist(app_module):
         assert expected in paths, f"{t['slug']}: no dashboard route {expected}"
 
 
-def test_wiki_is_in_the_sidebar_and_open_to_staff(app_module):
-    assert "wiki" in app_module.STAFF_PAGES
+def test_wiki_is_in_the_sidebar(app_module):
     base = (conftest.WEBUI_DIR / "templates" / "base.html").read_text(encoding="utf-8")
     assert '("wiki", "wiki"' in base
 
@@ -112,26 +109,6 @@ def test_commands_come_with_their_requirements(authed_client):
 def test_warning_window_topic_says_zero_means_never(authed_client):
     html = authed_client.get(f"{BASE}?topic=warnings").text
     assert "never" in html and "604800" in html
-
-
-# ---- access ------------------------------------------------------------------
-
-
-def test_staff_can_read_wiki_but_not_the_pages_it_links_to(discord, app_module):
-    app_module.db.set_dashboard_access(GUILD_A, RANDOM_ID, "staff", "test")
-    app_module._guild_cache.clear()
-    try:
-        client = login(app_module, "random")
-        assert client.get(f"/guild/{GUILD_A}/wiki").status_code == 200
-        topic = client.get(f"/guild/{GUILD_A}/wiki?topic=automod")
-        assert topic.status_code == 200
-        assert "not available with Staff access" in topic.text
-        allowed = client.get(f"/guild/{GUILD_A}/wiki?topic=moderation")
-        assert f'href="/guild/{GUILD_A}/moderation"' in allowed.text
-    finally:
-        app_module.db.conn.execute("DELETE FROM dashboard_access")
-        app_module.db.conn.commit()
-        app_module._guild_cache.clear()
 
 
 # ---- search ------------------------------------------------------------------

@@ -1,9 +1,9 @@
 # Third-Party Notices
 
-Reedmuhn itself is licensed under the GNU AGPL v3 or later (see `LICENSE`).
+Reedmuhn itself is licensed under the GNU GPL v2 or later (see `LICENSE`).
 The third-party components below are under permissive MIT licenses, which are
-compatible with the AGPL: they keep their original copyright notices and
-license text, and the combined work is distributed under the AGPL.
+compatible with the GPL: they keep their original copyright notices and
+license text, and the combined work is distributed under the GPL.
 
 ## Vocard — music subsystem
 

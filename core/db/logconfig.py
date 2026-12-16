@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Logging config and the channel feed that mirrors messages into the dashboard."""
 import json
 import logging

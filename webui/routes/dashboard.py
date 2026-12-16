@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Routes for the dashboard section of the dashboard (mirrors cogs/dashboard/).
 
 Imported by main.py purely for the side effect of registering these routes on
@@ -22,22 +22,13 @@ from main import (  # noqa: F401 - names a bare `import *` doesn't re-export
     _check_confirm_phrase,
     _client_ip,
     _current_identity,
-    _dashboard_level,
     _env_flag,
     _failed_attempts,
-    _fetch_guild_access,
     _flatten_snapshot,
-    _forget_session,
-    _guild_cache,
-    _is_local_admin,
     _lifespan,
-    _nav_visible,
     _origin_of,
     _parse_days,
-    _require_can_grant,
-    _revoke_discord_tokens,
     _safe_equal,
-    _session_locks,
     _wake,
     _wake_fire_and_forget,
     _wake_tasks
@@ -155,63 +146,6 @@ async def analytics_detail(request: Request, guild_id: int, metric: str):
         channels=channels,
         roles=roles,
     )
-
-
-@app.get("/guild/{guild_id}/access")
-async def access_page(request: Request, guild_id: int):
-    if (r := await require_auth(request)):
-        return r
-    _require_can_grant(request)
-    people = [
-        {
-            "user_id": uid, "level": level,
-            "name": member_label(guild_id, int(uid)) if uid.isdigit() else uid,
-            "added_by": added_by, "added_at": datetime.fromtimestamp(added_at).strftime("%Y-%m-%d"),
-        }
-        for uid, level, added_by, added_at in db.list_dashboard_access(guild_id)
-    ]
-    return render(
-        request, "access.html", guild_id, "access",
-        people=people, managers_allowed=db.get_dashboard_managers_allowed(guild_id),
-        error=request.query_params.get("error"),
-        staff_pages=sorted(p for p in STAFF_PAGES if p),
-    )
-
-
-@app.post("/guild/{guild_id}/access/add")
-async def access_add(request: Request, guild_id: int, member: str = Form(...), level: str = Form("staff")):
-    if (r := await require_auth(request)):
-        return r
-    _require_can_grant(request)
-    if level not in ("full", "staff"):
-        return RedirectResponse(f"/guild/{guild_id}/access?error=level", status_code=303)
-    user_id = db.find_member_id(guild_id, member)
-    if user_id is None:
-        return RedirectResponse(f"/guild/{guild_id}/access?error=member", status_code=303)
-    actor_id, actor_name = _current_identity(request)
-    db.set_dashboard_access(guild_id, str(user_id), level, actor_name or actor_id)
-    _guild_cache.clear()  # take effect now, not after the 60s cache window
-    return RedirectResponse(f"/guild/{guild_id}/access", status_code=303)
-
-
-@app.post("/guild/{guild_id}/access/remove")
-async def access_remove(request: Request, guild_id: int, user_id: str = Form(...)):
-    if (r := await require_auth(request)):
-        return r
-    _require_can_grant(request)
-    db.remove_dashboard_access(guild_id, user_id)
-    _guild_cache.clear()
-    return RedirectResponse(f"/guild/{guild_id}/access", status_code=303)
-
-
-@app.post("/guild/{guild_id}/access/managers")
-async def access_managers(request: Request, guild_id: int, allowed: str = Form(...)):
-    if (r := await require_auth(request)):
-        return r
-    _require_can_grant(request)
-    db.set_dashboard_managers_allowed(guild_id, allowed == "1")
-    _guild_cache.clear()
-    return RedirectResponse(f"/guild/{guild_id}/access", status_code=303)
 
 
 @app.get("/guild/{guild_id}/quickstart")

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Regression tests for the reliability/security fixes recorded in AUDIT.md.
 
 Everything here runs offline: no Discord, Redis or Lavalink server is needed.

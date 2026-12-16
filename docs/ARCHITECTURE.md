@@ -10,7 +10,6 @@ flowchart LR
 
     subgraph discord ["Discord"]
         gateway["Gateway + REST API"]
-        oauth["OAuth2 + user API"]
         voice["Voice servers"]
     end
 
@@ -25,8 +24,6 @@ flowchart LR
     members -- "slash commands, messages" --> gateway
     gateway <-- "WebSocket events + REST calls" --> bot
     user -- "HTTPS (reverse proxy)" --> webui
-    user -- "Sign in with Discord" --> oauth
-    webui -- "code exchange, /users/@me, /users/@me/guilds" --> oauth
     webui <-- "settings + action queues" --> db
     bot <-- "settings, records, queues" --> db
     webui -- "publish wake-up" --> redis
@@ -50,8 +47,8 @@ reads and writes the shared SQLite database:
    about 2 seconds by polling if Redis is unavailable), performs the action
    through Discord, and writes the result back.
 
-The only Discord calls the dashboard makes are OAuth2 sign-in calls on behalf
-of the signed-in user - see [`AUTHENTICATION.md`](AUTHENTICATION.md).
+The dashboard makes **no Discord calls at all**: its login is a shared password
+checked locally, with no Discord OAuth - see [`AUTHENTICATION.md`](AUTHENTICATION.md).
 
 ### Discord bot (`bot.py`, `core/`, `cogs/`)
 
@@ -70,8 +67,7 @@ of the signed-in user - see [`AUTHENTICATION.md`](AUTHENTICATION.md).
 
 * FastAPI + Jinja2 server-rendered pages, plain JavaScript, no build step.
 * Routes in `webui/routes/` mirror the cog folders.
-* Discord OAuth2 login, server-side sessions, CSRF protection, per-server
-  access levels (Full / Staff).
+* Shared-password login, server-side sessions, CSRF protection, login lockout.
 * Three layout styles (Original, Wii, PS3) and ~40 colour themes, chosen per
   browser - see [`DASHBOARD_LAYOUTS.md`](DASHBOARD_LAYOUTS.md).
 

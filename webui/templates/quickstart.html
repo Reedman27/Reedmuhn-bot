@@ -1,29 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Quickstart - {{ guild_name }}{% endblock %}
 {% block content %}
-{% set staff = request.state.guild_level|default('full') == 'staff' %}
 <h1>Quickstart</h1>
-{% if staff %}
-<section class="card">
-  <h2>Your staff access</h2>
-  <ol>
-    <li><strong>Moderation</strong>: look up a member, add or remove warnings, edit or void cases, purge messages, lift tempbans.</li>
-    <li><strong>Moderation Queue</strong>: approve or deny actions waiting for a decision.</li>
-    <li><strong>Reports</strong>, <strong>Tickets</strong>, <strong>Modmail</strong>, <strong>Suggestions</strong>: triage what members send in.</li>
-    <li><strong>Search</strong>: find a member or case fast.</li>
-  </ol>
-  <p class="hint">Settings pages are hidden for staff. Ask the owner if you need something changed.</p>
-</section>
-{% else %}
 <section class="card">
   <h2>Get running in 10 minutes</h2>
   <ol>
-    <li><strong>Pick who sees this dashboard.</strong> <a href="/guild/{{ guild_id }}/access">Dashboard Access</a>: leave it open to Administrators, or narrow it to just you. Add moderators as <em>Staff</em>.</li>
+    <li><strong>Keep this dashboard private.</strong> Anyone with the dashboard password can manage every server the bot is in, so use a long random <code>WEBUI_PASSWORD</code> and don't put the dashboard on the internet without HTTPS in front of it.</li>
     <li><strong>Turn on logging.</strong> <a href="/guild/{{ guild_id }}/logging">Logging</a> &rarr; auto-create channels so you can see what happens.</li>
     <li><strong>Protect the server.</strong> <a href="/guild/{{ guild_id }}/automod">AutoMod</a>, <a href="/guild/{{ guild_id }}/raid">Raid Detection</a> and <a href="/guild/{{ guild_id }}/antinuke">Anti-Nuke</a>.</li>
     <li><strong>Welcome people.</strong> <a href="/guild/{{ guild_id }}/welcome">Welcome &amp; Roles</a> and <a href="/guild/{{ guild_id }}/verification">Verification</a>.</li>
     <li><strong>Add what you want.</strong> Tickets, reaction roles, leveling, music... everything else is optional and lives in the menu on the left.</li>
   </ol>
 </section>
-{% endif %}
 {% endblock %}

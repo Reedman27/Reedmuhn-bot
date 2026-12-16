@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Generic OpenAI-compatible AI integration for ReedMuhn.
 
 The bot never hardcodes a provider SDK. Most hosted providers and local servers

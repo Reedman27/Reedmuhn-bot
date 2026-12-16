@@ -9,12 +9,12 @@ take a while.
 Use [GitHub Issues](https://github.com/Reedman27/Reedmuhn-bot/issues/new/choose)
 and pick the matching template. Helpful bug reports say:
 
-- whether you use the **hosted instance** or a **self-hosted** copy (and which
-  commit or image),
+- which commit or image you run (this is the password-login build; the Discord-login
+  build is on `main`),
 - what you did, what you expected, and what happened,
 - relevant log lines (`docker logs mybot` / `podman logs mybot`).
 
-**Never paste** your bot token, OAuth client secret, `.env` file,
+**Never paste** your bot token, dashboard password, `.env` file,
 `webui_secret_key`, Lavalink password or refresh token, or your database.
 Redact IDs and names you don't want public.
 
@@ -27,7 +27,7 @@ You need Python 3.12 (the version the images use; newer versions work for the
 tests) and git.
 
 ```bash
-git clone https://github.com/Reedman27/Reedmuhn-bot.git
+git clone -b password-login https://github.com/Reedman27/Reedmuhn-bot.git
 cd Reedmuhn-bot
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt -r webui/requirements.txt -r tests/requirements.txt
@@ -79,5 +79,5 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
   testing what you submit, the same as any other code.
 
 By contributing you agree that your contribution is licensed under the
-project's [GNU AGPL v3 or later](LICENSE). New Python files should start with
-`# SPDX-License-Identifier: AGPL-3.0-or-later`.
+project's [GNU GPL v2 or later](LICENSE). New Python files should start with
+`# SPDX-License-Identifier: GPL-2.0-or-later`.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """/ping - a quick health check across the three connections that matter:
 how fast Discord acked our response (Roundtrip), the gateway heartbeat
 (Gateway), and how fast a trivial query comes back from SQLite (Database).

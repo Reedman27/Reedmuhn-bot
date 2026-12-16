@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """The music embed template conditions must never execute code.
 
 Variable values (track title/author) come from outside sources, so a title

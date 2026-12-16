@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Temp voice channels: an admin designates one or more "hub" voice
 channels. Joining any hub creates a fresh voice channel for that member
 (with elevated permissions on it - rename, move/mute/deafen others in their

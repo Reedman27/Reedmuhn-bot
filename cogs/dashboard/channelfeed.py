@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Channel Feed - mirrors messages into the shared DB so the WebUI dashboard
 can show a live view of server channels without opening Discord.
 

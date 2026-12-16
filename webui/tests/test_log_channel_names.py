@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """The bot worker and WebUI must agree on all private auto-log channel names."""
 import discord
 import main

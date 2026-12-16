@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Thin async Redis wrapper for ReedMuhn's fast/temporary state layer.
 
 SQLite (core/db.py / voicelink/sqlite_db.py) stays the source of truth for

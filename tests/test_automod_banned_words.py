@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Banned-word filter: exact and "alike words" (fuzzy) matching.
 
 Regression suite for the false positive where an innocent message about

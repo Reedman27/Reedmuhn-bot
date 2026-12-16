@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Source-level regression checks for the music slash-command authorization fix.
 
 These tests intentionally use the Python AST so the security policy can be

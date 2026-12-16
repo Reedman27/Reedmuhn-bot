@@ -1,15 +1,13 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """/source - tells anyone using the bot where its source code lives.
 
-Reedmuhn is licensed under the GNU Affero General Public License v3. Section
-13 of that license says: if you run a *modified* copy of the program and let
-other people interact with it over a network, you must offer those users the
-source code of your modified version. A Discord bot is used entirely over a
-network, so this command is how a running instance makes that offer.
+This build of Reedmuhn is licensed under the GNU General Public License v2 or
+later. The GPL doesn't require a running bot to advertise its source (that is
+the AGPL's network clause, which this build deliberately doesn't have), but
+pointing people at the code is friendly and cheap.
 
-If you fork Reedmuhn and change it, point SOURCE_CODE_URL at YOUR fork (set it
-in .env) - that is what keeps your copy within the license. Leaving it
-pointing at the upstream repo would not be an offer of *your* source.
+If you fork and change it, set SOURCE_CODE_URL in .env to YOUR fork so the
+link leads to the code that is actually running.
 """
 import os
 
@@ -18,8 +16,8 @@ from discord import app_commands
 from discord.ext import commands
 
 DEFAULT_SOURCE_URL = "https://github.com/Reedman27/Reedmuhn-bot"
-LICENSE_NAME = "GNU AGPL v3 or later"
-LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.html"
+LICENSE_NAME = "GNU GPL v2 or later"
+LICENSE_URL = "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"
 
 
 def source_url() -> str:
@@ -38,8 +36,8 @@ class Source(commands.Cog):
             title="Source code",
             description=(
                 "Reedmuhn is free software. You can read, run, modify and share it "
-                "under the terms of the license below. Modified versions that are "
-                "offered to others over a network must share their source too."
+                "under the terms of the license below. If you pass on a modified "
+                "copy, it has to stay open source under the same license."
             ),
             color=discord.Color.blurple(),
         )

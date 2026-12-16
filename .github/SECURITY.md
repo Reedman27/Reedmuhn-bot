@@ -7,34 +7,29 @@ Discord connection — see "Not run against live Discord" at the bottom.
 
 ## Authentication model
 
-The dashboard uses Discord OAuth2 (`identify guilds`) for individual user
-identity. A server is only shown to a signed-in user when they own it or have
-`MANAGE_GUILD`/`ADMINISTRATOR` there, and the bot is installed in it too.
-Guild-scoped requests re-check this on every request against a 60s per-session
-cache of Discord's guild list — changing a URL's guild ID is not an
-authorization mechanism. A user demoted in Discord loses dashboard access
-within about a minute. If Discord is rate-limited or down, an answer up to 5
-minutes old is used; with no cache, the request is denied (fail closed).
+This is the **password-login build**. The dashboard is protected by one shared
+password (`WEBUI_PASSWORD`) that Compose requires; there is no Discord OAuth,
+no per-user identity and no Staff/Full levels. Whoever knows the password is
+one all-access admin for every server the bot is in. Guild-scoped requests
+only check that the server exists in the bot's list - changing a URL's guild
+ID is not an authorization mechanism, but it is also not a permission check:
+the password is the whole gate. Keep it long and random, and keep the
+dashboard off the open internet unless HTTPS (and ideally a VPN or proxy auth)
+sits in front of it.
 
-OAuth access/refresh tokens live server-side in SQLite, keyed to the revocable
-dashboard session, never in the browser cookie. `WEBUI_PASSWORD` is a local
-development fallback only; the production Compose setup requires OAuth
-credentials and does not use it.
+The password is compared in constant time (UTF-8 bytes, so a non-ASCII attempt
+can't raise), failed attempts lock the source IP out for 5 minutes after 5
+tries (in memory, per IP), and sessions are server-side records with expiry and
+revocation. The dashboard refuses to start with no password set.
 
 ## In place today
 
-- OAuth authorization-code flow, random session-bound `state`, server-side
-  token storage, refresh-token rotation (serialised per session — Discord
-  rotates refresh tokens, so two concurrent refreshes would otherwise kill the
-  session), 10s timeout on every Discord call. A revoked grant ends the
-  session.
-- Logout deletes stored tokens and asks Discord to revoke them; tokens of
-  expired sessions are purged.
-- The Dashboard Log is scoped per viewer: your own sign-ins, and actions only
-  in servers you can manage — other admins' IPs and changes are hidden.
+- Logout deletes the server-side session record.
+- The Dashboard Log shows every sign-in and every dashboard action (there is
+  only one admin).
 - CSRF: every state-changing request needs a token tied to the signed
   session (form field or `X-CSRF-Token`); `Origin`/`Referer` is also checked
-  (and accepts `DISCORD_REDIRECT_URI`'s origin, so a TLS-terminating proxy
+  (and accepts `WEBUI_PUBLIC_URL`'s origin, so a TLS-terminating proxy
   works); requests without a valid token fail closed (403).
 - Session cookies: signed with a persistent random secret
   (`webui_secret_key`, generated on first run, `chmod 600` where possible),
@@ -73,9 +68,9 @@ credentials and does not use it.
 
 ## Known limitations
 
-- OAuth token rows are stored in SQLite. Protect the `data/` directory and
-  backups as credentials — the container's app user and host admins can read
-  them.
+- One shared password means no per-person accountability and no way to revoke
+  one person's access without changing it for everyone. Protect `.env`, the
+  `data/` directory and backups as credentials.
 - The `Origin`/`Referer` check and `SameSite=Lax` assume the dashboard isn't
   embedded in an iframe; keep the external HTTPS origin consistent behind a
   reverse proxy.
@@ -98,6 +93,10 @@ credentials and does not use it.
 Chronological, newest first. Severity is this project's own call, not a CVSS
 score. "Status" reflects this repository as it stands — a line marked fixed
 here is fixed in the current tree, whatever an older snapshot said.
+
+> Rows below that mention OAuth, Discord sign-in, Dashboard Access or the Staff
+> level describe the Discord-login build on the `main` branch. That code does not
+> exist in this password-login build; the rows are kept as a historical record.
 
 | Date found | Severity | What was wrong | Fix | Where |
 |---|---|---|---|---|
@@ -140,7 +139,7 @@ here is fixed in the current tree, whatever an older snapshot said.
 Everything above is a code-level review and test-suite result, not a
 production penetration test or live integration test. In particular, nobody
 has run this against a real Discord application, a real Lavalink node, or a
-real two-server two-account OAuth session. Run your own smoke test (login,
+real Discord sign-in flow (this build has none) or a real multi-server setup. Run your own smoke test (login,
 guild switching, a few mutating actions, music if enabled) before trusting it
 with a server that matters to you.
 

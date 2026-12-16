@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Automod - message filtering ported from YAGPDB's automod module.
 Detection algorithms live in core/automod_checks.py (pure, unit-tested);
 this file is just the Discord-facing wiring: per-message checks, deleting

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Background scheduler. One table, one loop, dispatched by event_name - the
 same design yagpdb uses for its ScheduledEvents. Adding a new kind of
 scheduled thing later means adding one branch in _process_event, not a new

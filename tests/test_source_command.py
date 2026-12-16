@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-"""/source: the AGPLv3 section 13 offer of source, and the SPDX headers."""
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""/source: the link to the source, the LICENSE text and the SPDX headers."""
 from pathlib import Path
 
 from cogs.utility import source
@@ -22,19 +22,20 @@ def test_blank_source_url_falls_back_to_upstream(monkeypatch):
     assert source.source_url() == source.DEFAULT_SOURCE_URL
 
 
-def test_license_file_is_the_agpl():
+def test_license_file_is_the_gpl_v2():
     text = (ROOT / "LICENSE").read_text()
-    assert text.startswith("GNU AFFERO GENERAL PUBLIC LICENSE")
-    assert "Remote Network Interaction" in text
+    assert text.startswith("GNU GENERAL PUBLIC LICENSE")
+    assert "Version 2, June 1991" in text[:120]
+    assert "Remote Network Interaction" not in text  # that is the AGPL, not this build
 
 
 def test_own_python_files_carry_the_spdx_header():
-    """Everything except the MIT-licensed Vocard-derived files is AGPL-tagged."""
+    """Everything except the MIT-licensed Vocard-derived files is GPL-tagged."""
     mit_derived = {ROOT / "cogs" / "music" / "music.py"}
     missing = []
     for path in ROOT.rglob("*.py"):
         if ".git" in path.parts or "voicelink" in path.parts or path in mit_derived:
             continue
-        if "AGPL-3.0-or-later" not in path.read_text(encoding="utf-8")[:300]:
+        if "GPL-2.0-or-later" not in path.read_text(encoding="utf-8")[:300]:
             missing.append(str(path.relative_to(ROOT)))
     assert not missing, f"missing SPDX header: {missing}"

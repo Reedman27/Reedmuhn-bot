@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Content for the dashboard Wiki pages.
 
 Plain data, rendered by templates/wiki_topic.html with Jinja autoescaping, so
@@ -77,39 +77,31 @@ TOPICS = [
                 ],
             ),
         ],
-        see_also=("dashboard-access", "moderation", "logging"),
+        see_also=("dashboard-login", "moderation", "logging"),
     ),
     topic(
-        "dashboard-access", "Dashboard Access", "Basics",
-        "Who can sign in to this dashboard for your server, and what they can do.",
-        page="access",
+        "dashboard-login", "Dashboard Login", "Basics",
+        "How you get into this dashboard: one shared password.",
         sections=[
             sec(
                 "Description",
                 [
-                    "You sign in with Discord. A server appears only if the bot is installed there and you own it or "
-                    "have Manage Server or Administrator. Every server page re-checks this, so changing the server ID "
-                    "in the URL does not get anyone anywhere.",
+                    "The dashboard is protected by one password, the WEBUI_PASSWORD value in your .env file. There is "
+                    "no Discord sign-in, no Discord application and no public web address to set up, so it works fine "
+                    "on a home network.",
+                    "Whoever knows the password can manage every server the bot is in. Every server page still checks "
+                    "that the bot is really in that server, so changing the server ID in the URL does not get anyone "
+                    "anywhere.",
                 ],
             ),
             sec(
-                "Access levels",
+                "Keeping it safe",
                 bullets=[
-                    "Default: the owner, Administrators and anyone with Manage Server get full access.",
-                    "Only the owner and the people listed: choose this and add nobody to be the only person who sees "
-                    "everything.",
-                    "Full: everything except the Dashboard Access page.",
-                    "Staff: a trimmed menu (Dashboard, Search, Moderation, Moderation Queue, Reports, Tickets, "
-                    "Modmail, Suggestions, Staff Activity, Quickstart and Wiki). Staff can act on cases, warnings, "
-                    "reports and tickets, but cannot change settings.",
-                ],
-            ),
-            sec(
-                "Notes",
-                [
-                    "A name on the access list wins over Discord permissions for everyone except the server owner, "
-                    "so an Administrator can deliberately be kept to the Staff view.",
-                    "A user demoted in Discord loses dashboard access within about a minute.",
+                    "Use a long random password and keep it out of screenshots and chat.",
+                    "Five wrong tries from one address lock that address out for a few minutes.",
+                    "Logins and every change made through the dashboard are listed on the Dashboard Log page.",
+                    "Keep the dashboard port off the open internet, or put HTTPS in front of it with a reverse proxy "
+                    "(then set WEBUI_PUBLIC_URL to the https:// address).",
                 ],
             ),
         ],
@@ -126,7 +118,7 @@ TOPICS = [
                     "Most configuration commands accept three kinds of person: an Administrator, someone with the "
                     "command's normal Discord permission (usually Manage Server), or a member holding a Bot Manager "
                     "role. Choose those roles on the Permissions page.",
-                    "Bot Manager roles do not open the dashboard; use Dashboard Access for that. A few commands "
+                    "Bot Manager roles do not open the dashboard, which uses the dashboard password only. A few commands "
                     "(the /extras admin commands, for example) check the Discord permission only and ignore Bot "
                     "Manager roles.",
                 ],
@@ -139,7 +131,7 @@ TOPICS = [
                 ],
             ),
         ],
-        see_also=("dashboard-access", "moderation"),
+        see_also=("dashboard-login", "moderation"),
     ),
     # ------------------------------------------------------- Moderation & Safety
     topic(
@@ -427,7 +419,7 @@ TOPICS = [
                 "Description",
                 [
                     "Reports can be set to notify a channel. On the Reports page staff can change a report's status, "
-                    "dismiss it or resolve it. The Staff view includes this page.",
+                    "dismiss it or resolve it.",
                 ],
             ),
         ],
@@ -564,7 +556,7 @@ TOPICS = [
         sections=[
             sec(
                 "Description",
-                ["Staff set a suggestion's status from the Suggestions page, which the Staff view includes."],
+                ["Staff set a suggestion's status from the Suggestions page."],
             ),
         ],
     ),
@@ -854,7 +846,7 @@ TOPICS = [
                 [
                     "/serverinfo shows the same facts as the dashboard Overview: people and bots, channels, roles, "
                     "boosts, owner and server age. /say can only be used by the server owner or an Administrator. "
-                    "/source links to the bot's source code and license (AGPLv3).",
+                    "/source links to the bot's source code and license (GPL v2 or later).",
                 ],
             ),
         ],
