@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The dashboard Wiki pages: content integrity, rendering and access."""
 from __future__ import annotations
 

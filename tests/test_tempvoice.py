@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Temp voice: creator permissions are capped, one room per person, a server
 cap, temporary roles, and logging."""
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Dashboard Access: who may open a server's dashboard, and how much of it.
 
 Builds on the fake-Discord fixtures from test_oauth_multiguild. Users there:

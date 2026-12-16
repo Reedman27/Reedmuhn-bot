@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The AutoMod warning window: warnings must not age out unless asked to.
 
 A window of 0 (the default) means every warning since a member's last

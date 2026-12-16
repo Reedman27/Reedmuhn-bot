@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Birthday tracking + automatic announcements.
 
 No year is stored, on purpose - we only need month/day to know when to

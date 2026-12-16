@@ -1,7 +1,7 @@
 # Reedmuhn Bot
 
 [![Build and publish](https://github.com/Reedman27/Reedmuhn-bot/actions/workflows/docker-publish.yml/badge.svg?branch=main)](https://github.com/Reedman27/Reedmuhn-bot/actions/workflows/docker-publish.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPLv3-blue.svg)](LICENSE)
 [![Docker Hub](https://img.shields.io/badge/Docker%20Hub-reedman27%2Freedmuhn--bot-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/reedman27/reedmuhn-bot)
 
 **Reedmuhn is a Discord moderation and community bot with a full web
@@ -248,7 +248,22 @@ a self-hosted copy.
 
 ## License and credits
 
-Reedmuhn Bot is released under the [MIT License](LICENSE). © 2026 Reedman27.
+Reedmuhn Bot is free software, released under the
+[GNU Affero General Public License v3.0 or later](LICENSE) (AGPL-3.0-or-later).
+© 2026 Reedman27.
+
+In plain terms: you can use it, host your own, read it, change it and share
+it - forks are welcome. What you can't do is take it closed. If you distribute
+a modified version, or run one for other people to use over a network (a bot
+and its dashboard are exactly that), you must make your modified source
+available under the same license. `/source` and the dashboard's *Source code*
+link are how a running copy makes that offer; if you fork and change it, point
+`SOURCE_CODE_URL` at your own repo (see [CONFIGURATION.md](CONFIGURATION.md)).
+
+Earlier versions of this repository (and images built from them) were released
+under the MIT License; copies obtained under those terms stay MIT. New
+releases are AGPLv3-or-later. Third-party code bundled here keeps its own
+license (see below), which is compatible with the AGPL.
 
 - Music engine derived from [Vocard](https://github.com/ChocoMeow/Vocard) by Vocard Development / ChocoMeow (MIT).
 - Audio by [Lavalink](https://github.com/lavalink-devs/Lavalink) (MIT) and its [youtube-source](https://github.com/lavalink-devs/youtube-source) plugin.

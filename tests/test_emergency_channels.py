@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Emergency single-channel lock/unlock and its interaction with lockdown."""
 from __future__ import annotations
 

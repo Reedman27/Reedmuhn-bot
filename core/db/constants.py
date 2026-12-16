@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared database constants."""
 
 # Permissions a temp-voice channel's creator can be given ON THEIR OWN CHANNEL.

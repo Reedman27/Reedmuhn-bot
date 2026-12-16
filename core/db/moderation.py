@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Moderation: warns, rules, reports, staff stats, review queue, sticky roles, tempnick rules, dashboard mod actions, emergency tools, antinuke, raid detection, invite tracking."""
 import json
 import logging

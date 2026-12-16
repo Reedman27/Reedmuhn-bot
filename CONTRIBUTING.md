@@ -79,4 +79,5 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
   testing what you submit, the same as any other code.
 
 By contributing you agree that your contribution is licensed under the
-project's [MIT License](LICENSE).
+project's [GNU AGPL v3 or later](LICENSE). New Python files should start with
+`# SPDX-License-Identifier: AGPL-3.0-or-later`.

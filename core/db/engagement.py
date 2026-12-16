@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Engagement: counting, leveling, economy, giveaways and other extras, polls."""
 import json
 import logging

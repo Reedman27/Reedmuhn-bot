@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Announces new YouTube uploads. Uses YouTube's public per-channel RSS feed
 (no API key, no quota) rather than the official Data API - the feed only
 exposes the ~15 most recent videos and doesn't include everything the real

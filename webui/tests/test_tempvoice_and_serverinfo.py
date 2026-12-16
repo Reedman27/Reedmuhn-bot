@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Dashboard side of temp-voice creator permissions and the Overview server info."""
 from __future__ import annotations
 

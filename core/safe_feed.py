@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fetch RSS/Atom feeds without allowing URLs to reach private network targets."""
 from __future__ import annotations
 

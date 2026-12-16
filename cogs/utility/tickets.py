@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Support tickets. Two ways in: /ticket, or clicking the button on a
 persistent panel message posted in one designated channel (/setticketpanel)
 - the panel is the "ticket tool" replacement: members don't need to know

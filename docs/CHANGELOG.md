@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-16 - relicensed to AGPLv3-or-later
+
+- **License change:** new releases are under the GNU AGPL v3 or later instead
+  of MIT. Forks stay welcome; closed-source forks are not. Earlier MIT-licensed
+  copies stay MIT. Bundled Vocard/Sapphire/Lavalink code keeps its MIT notices.
+- **New:** `/source` command and a *Source code* link in the dashboard sidebar,
+  which offer the running copy's source (AGPLv3 section 13). Forks set
+  `SOURCE_CODE_URL` to their own repo.
+- Added `# SPDX-License-Identifier: AGPL-3.0-or-later` headers to Reedmuhn's
+  own Python files.
+
 ## 2026-12-09 - AutoMod banned-word false positives
 
 See `docs/bugs/2026-12-09-automod-alike-words-false-positive.md`.

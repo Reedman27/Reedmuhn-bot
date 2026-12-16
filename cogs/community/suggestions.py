@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 import discord
 from discord import app_commands
 from discord.ext import commands

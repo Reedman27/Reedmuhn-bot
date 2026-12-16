@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Server activity logging - message edits/deletes, member joins/leaves/
 bans/kicks, role and channel changes, and voice activity, each routed to
 its own configurable channel per category (messages / members /

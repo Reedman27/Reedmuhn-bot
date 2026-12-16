@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Routes for the dashboard section of the dashboard (mirrors cogs/dashboard/).
 
 Imported by main.py purely for the side effect of registering these routes on

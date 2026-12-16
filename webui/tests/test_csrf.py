@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Regression tests for the WebUI session-bound CSRF protection.
 
 Run from the repository root with:

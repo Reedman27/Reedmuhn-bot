@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The dashboard styles are client-side presentations over the same routes."""
 from pathlib import Path
 

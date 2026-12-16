@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 import asyncio
 import logging
 import os
@@ -130,6 +131,7 @@ FEATURES = FeatureStore([
     Feature("say", "cogs.utility.say", "Owner/Administrator command to post a message as the bot.", "utility"),
     Feature("modmail", "cogs.moderation.modmail", "DM-based modmail threads with staff.", "moderation"),
     Feature("ping", "cogs.utility.ping", "Basic latency check command.", "utility"),
+    Feature("source", "cogs.utility.source", "/source: link to the source code and license (AGPLv3 section 13).", "utility"),
     Feature("extras", "cogs.fun.extras", "XP/leveling, economy, giveaways, live counters, Twitch/RSS notifications.", "fun"),
 ])
 

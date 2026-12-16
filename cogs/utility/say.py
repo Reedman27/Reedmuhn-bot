@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """/say - makes the bot post an arbitrary message in a channel. Restricted
 to the server owner or Administrators only (not the general Bot Manager
 role tier other commands use) since this is a bigger blast radius than a

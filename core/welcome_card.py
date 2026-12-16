@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Generates a welcome card image (like the screenshot-style cards common
 on other bots): dark background, member avatar in a circle, "WELCOME
 <name>" text, and a member-count line. Pure image generation - no Discord

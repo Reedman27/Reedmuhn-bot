@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Dashboard routes for the AutoMod invite-link controls."""
 from __future__ import annotations
 

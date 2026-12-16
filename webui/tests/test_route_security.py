@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Route-wide security regression tests for the WebUI.
 
 These enumerate the app's real routes instead of hand-picking a few, so a new

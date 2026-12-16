@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Server-wide search and analytics queries used by the dashboard."""
 import json
 import logging

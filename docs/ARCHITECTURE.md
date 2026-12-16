@@ -118,7 +118,7 @@ core/               shared code: db/ (SQLite layer), scheduler, framework (cog l
                     redis_client, safe_feed, automod_checks, utils, welcome_card
 cogs/               bot features, one folder per area
 webui/              dashboard: main.py, routes/, templates/, static/, tests/
-voicelink/          music engine (derived from Vocard, MIT)
+voicelink/          music engine (derived from Vocard, MIT; keeps its own notice)
 lavalink/           Lavalink image (Dockerfile + application.yml)
 tests/              bot tests (dashboard tests are in webui/tests/)
 scripts/            backup-db.sh, gen_help_commands.py

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """SQLite storage, kept as one small class rather than an ORM since the schema
 is intentionally small and direct - an ORM would add dependency weight without
 much benefit for this self-hosted bot.

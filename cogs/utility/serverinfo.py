@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """/serverinfo - the numbers an admin usually wants at a glance: members
 (people vs bots), channels, roles, boosts, owner and age of the server."""
 import discord

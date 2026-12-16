@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Numbered case/infraction system, layered on top of the existing
 member_history log rather than duplicating it - every /warn, /kick, /mute,
 and /tempban already writes to member_history (see moderation.py); this cog

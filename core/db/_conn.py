@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Connection wrapper used to make multi-step config restores atomic."""
 
 class _DeferredCommitConn:

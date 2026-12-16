@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Reliable WebUI -> Discord outbound messaging.
 
 The WebUI and bot are separate processes, so Talk uses the shared SQLite DB as

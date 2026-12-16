@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Dashboard route for the AutoMod warning window (0 = never expire)."""
 from __future__ import annotations
 

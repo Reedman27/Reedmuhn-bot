@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Numbered server rules. An admin defines them with /addrule; anyone can
 list them with /rules; /warn can optionally cite one by number so a
 warning's reason carries "which rule" alongside the free-text explanation.

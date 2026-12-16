@@ -28,6 +28,7 @@ services:
       - LOG_BACKUP_COUNT=${LOG_BACKUP_COUNT:-10}
       - REDIS_URL=redis://redis:6379/0
       - FEED_RETENTION_DAYS=${FEED_RETENTION_DAYS:-0}
+      - SOURCE_CODE_URL=${SOURCE_CODE_URL:-}
       # Documented in .env.example but previously never passed through, so
       # setting them in .env had no effect inside the container.
       - BOOT_LOG_CHANNEL_ID=${BOOT_LOG_CHANNEL_ID:-}
@@ -110,6 +111,7 @@ services:
       - DB_PATH=/app/data/bot.db
       - WEBUI_HTTPS_ONLY=${WEBUI_HTTPS_ONLY:-0}
       - WEBUI_TRUST_PROXY=${WEBUI_TRUST_PROXY:-0}
+      - SOURCE_CODE_URL=${SOURCE_CODE_URL:-}
       - TWITCH_CLIENT_ID=${TWITCH_CLIENT_ID:-}
       - TWITCH_CLIENT_SECRET=${TWITCH_CLIENT_SECRET:-}
       - REDIS_URL=redis://redis:6379/0

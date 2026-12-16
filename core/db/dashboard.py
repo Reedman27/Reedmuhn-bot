@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Dashboard support: web sessions, login/action log, access control, cached Discord objects, 'Talk as the bot' queue, guild tracking, command toggles."""
 import logging
 import time

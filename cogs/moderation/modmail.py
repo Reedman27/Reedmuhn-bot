@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Modmail - lets a member DM the bot directly instead of navigating to a
 ticket panel inside the server. The bot relays the DM into a private
 channel for staff, staff reply in that channel like normal chat, and the

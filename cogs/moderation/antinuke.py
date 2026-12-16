@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Anti-nuke - watches the audit log for a burst of destructive actions
 (channel/role deletes, bans, kicks, webhook creation, new bots joining)
 from a single actor and punishes them automatically, the way Wick/栅栏-style

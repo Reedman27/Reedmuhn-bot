@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Content for the dashboard Wiki pages.
 
 Plain data, rendered by templates/wiki_topic.html with Jinja autoescaping, so
@@ -844,15 +845,16 @@ TOPICS = [
     ),
     topic(
         "info", "Info and utility commands", "Server Tools",
-        "Member lookup, server facts, latency and posting as the bot.",
+        "Member lookup, server facts, latency, the source code link and posting as the bot.",
         page="", page_label="Dashboard (server info on the Overview)",
-        commands=("whois", "serverinfo", "ping", "say"),
+        commands=("whois", "serverinfo", "ping", "source", "say"),
         sections=[
             sec(
                 "Notes",
                 [
                     "/serverinfo shows the same facts as the dashboard Overview: people and bots, channels, roles, "
-                    "boosts, owner and server age. /say can only be used by the server owner or an Administrator.",
+                    "boosts, owner and server age. /say can only be used by the server owner or an Administrator. "
+                    "/source links to the bot's source code and license (AGPLv3).",
                 ],
             ),
         ],

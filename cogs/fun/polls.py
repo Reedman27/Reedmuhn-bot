@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Button-based polls with live results. Each poll gets its own dynamic
 view (one button per option, custom_id encodes the poll id and option
 index) - unlike the codebase's other persistent views, this one can't be a

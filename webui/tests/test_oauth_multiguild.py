@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Multi-server Discord OAuth2 tests.
 
 Every other WebUI test runs in the local-password mode, where the dashboard

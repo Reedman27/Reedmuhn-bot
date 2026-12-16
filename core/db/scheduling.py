@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Scheduled events: tempban unbans, reminders, and other timed jobs."""
 import json
 import logging

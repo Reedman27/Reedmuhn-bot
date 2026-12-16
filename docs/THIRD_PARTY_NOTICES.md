@@ -1,5 +1,10 @@
 # Third-Party Notices
 
+Reedmuhn itself is licensed under the GNU AGPL v3 or later (see `LICENSE`).
+The third-party components below are under permissive MIT licenses, which are
+compatible with the AGPL: they keep their original copyright notices and
+license text, and the combined work is distributed under the AGPL.
+
 ## Vocard — music subsystem
 
 ReedMuhn's music subsystem (`voicelink/` and `cogs/music/music.py`) is

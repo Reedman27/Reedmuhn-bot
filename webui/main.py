@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Web dashboard for the bot. Reads and writes the exact same bot.db file
 the Discord bot uses (via a mounted volume, see docker-compose.yml).
 
@@ -296,6 +297,11 @@ def _nav_visible(items, level):
 
 
 templates.env.filters["nav_visible"] = _nav_visible
+# AGPLv3 section 13: the dashboard offers the running copy's source. Forks set
+# SOURCE_CODE_URL to their own repo (mirrors cogs/utility/source.py).
+templates.env.globals["source_url"] = (
+    os.getenv("SOURCE_CODE_URL", "").strip() or "https://github.com/Reedman27/Reedmuhn-bot"
+)
 
 
 DISCORD_CLIENT_ID = os.environ.get("DISCORD_CLIENT_ID", "").strip()

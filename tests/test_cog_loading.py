@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cog discovery, the DISABLED_COGS switch, and registry/boot-report consistency."""
 from pathlib import Path
 
