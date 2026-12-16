@@ -1,5 +1,7 @@
 # Reedmuhn Bot
 
+> **If you are reading this on Forgejo, you cannot commit or do anything here, as these repositories are mirrors. Go to [https://github.com/Reedman27/Reedmuhn-bot](https://github.com/Reedman27/Reedmuhn-bot) instead.**
+
 [![Build and publish](https://github.com/Reedman27/Reedmuhn-bot/actions/workflows/docker-publish.yml/badge.svg?branch=main)](https://github.com/Reedman27/Reedmuhn-bot/actions/workflows/docker-publish.yml)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPLv3-blue.svg)](LICENSE)
 [![Docker Hub](https://img.shields.io/badge/Docker%20Hub-reedman27%2Freedmuhn--bot-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/reedman27/reedmuhn-bot)
