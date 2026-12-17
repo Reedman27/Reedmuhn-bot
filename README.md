@@ -272,6 +272,11 @@ under the MIT License; copies obtained under those terms stay MIT. New
 releases are AGPLv3-or-later. Third-party code bundled here keeps its own
 license (see below), which is compatible with the AGPL.
 
+**Trademark.** "Reedmuhn" as the name of this bot and its hosted service is a trademark™ of Reedman27 (unregistered).
+The AGPL covers the code, not the name: if you publish or host a modified version, give it a different name. See
+[TRADEMARKS.md](TRADEMARKS.md). Reedmuhn Bot is an independent project of Reedman27's and is not part of the
+Reedmuhn Foundation organization.
+
 - Music engine derived from [Vocard](https://github.com/ChocoMeow/Vocard) by Vocard Development / ChocoMeow (MIT).
 - Audio by [Lavalink](https://github.com/lavalink-devs/Lavalink) (MIT) and its [youtube-source](https://github.com/lavalink-devs/youtube-source) plugin.
 - See [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
