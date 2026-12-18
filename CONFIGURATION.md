@@ -55,6 +55,7 @@ Compose prints e.g. `DISCORD_TOKEN_required_in_.env` and stops if one is empty.
 | `FEED_RETENTION_DAYS` | `0` | Also delete Channel Feed rows older than N days (`0` = only the built-in caps). |
 | `LOG_MAX_BYTES` | `10485760` | Size of each rotated log file in `data/logs/` (10 MB). |
 | `LOG_BACKUP_COUNT` | `10` | How many rotated log files to keep. |
+| `WATCHDOG_TIMEOUT_SECONDS` | `900` | If the bot has not been connected to Discord for this long, it exits with status 1 so the restart policy starts a fresh process (works even if the bot is frozen). `0` turns it off; values under 180 are raised to 180. |
 | `AI_ALLOW_PRIVATE_URLS` | `0` | The AI page lets *each server's admins* choose an AI server URL. By default the bot refuses private/LAN/localhost URLs so nobody can make it probe your network. Set `1` **only** if you run a local model (e.g. Ollama on your LAN) and trust the admins of every server the bot is in. |
 
 How to copy an ID: Discord → *User Settings → Advanced → Developer Mode* on,

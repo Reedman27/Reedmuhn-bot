@@ -4,11 +4,13 @@ import logging
 import os
 import re
 import signal
+import sys
+import threading
 import time
 from logging.handlers import RotatingFileHandler
 
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from core import scheduler
 from core import utils
@@ -94,6 +96,16 @@ DISCORD_COMMAND_WARN_THRESHOLD = 90
 HEARTBEAT_FILE = os.environ.get("HEARTBEAT_FILE", "/tmp/reedmuhn-heartbeat")
 HEARTBEAT_INTERVAL_SECONDS = 30
 
+# Self-restart watchdog. The healthcheck can only mark a container
+# "unhealthy"; neither compose nor a plain `restart:` policy restarts it for
+# that. So if the bot has not been connected and ready for this long, the
+# watchdog thread exits the process with status 1 and the restart policy
+# (compose `restart: unless-stopped`, quadlet/systemd `Restart=`) starts a
+# fresh one. It runs on its own thread, so it still fires when the event loop
+# itself is stuck. 0 disables it.
+WATCHDOG_TIMEOUT_SECONDS = 900
+WATCHDOG_CHECK_SECONDS = 30
+
 FEATURES = FeatureStore([
     Feature("moderation", "cogs.moderation.moderation", "Warnings, timeouts, kicks, bans, tempbans, and nickname moderation.", "moderation"),
     Feature("automod", "cogs.moderation.automod", "Automated message and spam protection.", "moderation"),
@@ -178,6 +190,10 @@ class MyBot(commands.Bot):
         # background loops are held here (and cancelled in close()).
         self._scheduler_task = None
         self._heartbeat_task = None
+        # Watchdog state: process start counts as healthy, giving login a full timeout.
+        self.last_healthy = time.monotonic()
+        self.shutting_down = False
+        self.loop_restarts: dict = {}
         self.boot_report = BootReport()
         self._boot_report_posted = False
 
@@ -371,15 +387,52 @@ class MyBot(commands.Bot):
         """
         await self.wait_until_ready()
         while not self.is_closed():
-            ws = self.ws
-            connected = ws is not None and getattr(ws, "open", False)
-            if self.is_ready() and connected and self.latency == self.latency:  # NaN = no heartbeat ack yet
-                try:
-                    with open(HEARTBEAT_FILE, "w", encoding="ascii") as fh:
-                        fh.write(str(int(time.time())))
-                except OSError:
-                    pass
+            try:
+                ws = self.ws
+                connected = ws is not None and getattr(ws, "open", False)
+                if self.is_ready() and connected and self.latency == self.latency:  # NaN = no heartbeat ack yet
+                    self.last_healthy = time.monotonic()  # read by the watchdog thread
+                    try:
+                        with open(HEARTBEAT_FILE, "w", encoding="ascii") as fh:
+                            fh.write(str(int(time.time())))
+                    except OSError:
+                        pass
+                self.revive_failed_loops()
+            except Exception:
+                # This loop is what keeps the healthcheck and the watchdog fed,
+                # so it must never end because of one bad iteration.
+                logger.exception("Heartbeat loop iteration failed")
             await asyncio.sleep(HEARTBEAT_INTERVAL_SECONDS)
+
+    def revive_failed_loops(self) -> list:
+        """Restart any cog background loop (discord.ext.tasks.Loop) that died.
+
+        A tasks.Loop stops for good after one unhandled exception (a "database
+        is locked", a Discord 5xx in the wrong place...), and that feature then
+        silently stops working until the next restart. Loops a cog stopped on
+        purpose (cancel/stop) are not "failed" and are left alone. Returns the
+        names of the loops that were restarted.
+        """
+        revived = []
+        for cog_name, cog in list(self.cogs.items()):
+            for attr in dir(type(cog)):
+                if not isinstance(getattr(type(cog), attr, None), tasks.Loop):
+                    continue
+                loop = getattr(cog, attr)  # the per-instance copy the cog started
+                if not loop.failed() or loop.is_running():
+                    continue
+                name = f"{cog_name}.{attr}"
+                self.loop_restarts[name] = self.loop_restarts.get(name, 0) + 1
+                logger.error(
+                    "Background loop %s had stopped after an error; restarting it (restart #%d)",
+                    name, self.loop_restarts[name],
+                )
+                try:
+                    loop.start()
+                    revived.append(name)
+                except Exception:
+                    logger.exception("Could not restart background loop %s", name)
+        return revived
 
     async def on_ready(self):
         logger.info("Logged in as %s", self.user)
@@ -537,6 +590,7 @@ class MyBot(commands.Bot):
         # process finally exits.
         if self.is_closed():
             return
+        self.shutting_down = True  # a slow clean shutdown must not trip the watchdog
         try:
             self.db.record_bot_event("bot.shutdown", None, None, None, "process stopping")
         except Exception:
@@ -570,6 +624,52 @@ def load_local_env_file() -> None:
     load_dotenv()
 
 
+def watchdog_timeout_from_env() -> int:
+    raw = os.environ.get("WATCHDOG_TIMEOUT_SECONDS", "").strip()
+    if not raw:
+        return WATCHDOG_TIMEOUT_SECONDS
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("WATCHDOG_TIMEOUT_SECONDS=%r is not a number; using %d", raw, WATCHDOG_TIMEOUT_SECONDS)
+        return WATCHDOG_TIMEOUT_SECONDS
+    # Below a few minutes a normal Discord reconnect could trip it.
+    return 0 if value <= 0 else max(value, 180)
+
+
+def watchdog_should_exit(bot, timeout: float, now: float) -> bool:
+    return timeout > 0 and not bot.shutting_down and (now - bot.last_healthy) > timeout
+
+
+def start_watchdog(bot, timeout: int, check_every: float = WATCHDOG_CHECK_SECONDS, exit_fn=os._exit):
+    """Exit the process if the bot stays disconnected/unready for `timeout` s."""
+    if timeout <= 0:
+        logger.info("Watchdog disabled (WATCHDOG_TIMEOUT_SECONDS=0)")
+        return None
+
+    def run():
+        while True:
+            time.sleep(check_every)
+            if watchdog_should_exit(bot, timeout, time.monotonic()):
+                logger.critical(
+                    "Watchdog: not connected to Discord for over %d seconds; exiting so the "
+                    "container/service restart policy starts a fresh process", timeout,
+                )
+                for handler in logging.getLogger().handlers + logger.handlers:
+                    try:
+                        handler.flush()
+                    except Exception:
+                        pass
+                sys.stderr.flush()
+                exit_fn(1)  # os._exit: works even if the event loop is wedged
+                return
+
+    thread = threading.Thread(target=run, name="watchdog", daemon=True)
+    thread.start()
+    logger.info("Watchdog on: restarts the process after %d seconds without Discord", timeout)
+    return thread
+
+
 async def main():
     token = os.environ.get("DISCORD_TOKEN")
     if not token:
@@ -577,6 +677,7 @@ async def main():
 
     bot = MyBot()
     install_shutdown_signal_handlers(bot)
+    start_watchdog(bot, watchdog_timeout_from_env())
     async with bot:
         await bot.start(token)
 

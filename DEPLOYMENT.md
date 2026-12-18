@@ -118,6 +118,22 @@ systemctl --user enable --now reedmuhn.service
 systemctl --user status reedmuhn.service --no-pager
 ```
 
+**Quadlets instead of compose** (`~/.config/containers/systemd/*.container`): a
+quadlet does not use the compose `restart:` line. Give every `.container` file
+these, or a crash or a watchdog exit leaves it stopped:
+
+```ini
+[Container]
+# Podman 4.7+: kill the container when its healthcheck fails, so Restart= below brings it back.
+HealthOnFailure=kill
+
+[Service]
+Restart=always
+RestartSec=10
+```
+
+Then `systemctl --user daemon-reload` and restart the units.
+
 `restart: unless-stopped` in the compose file restarts a crashed container;
 the service above brings the stack up after a reboot. Lingering also lets
 Podman run the healthchecks (they use systemd user timers).
@@ -238,7 +254,7 @@ Using published images instead of building: `podman-compose pull && podman-compo
 ## 8. Shutdown behaviour
 
 `podman-compose stop` sends SIGTERM. The bot records a shutdown event,
-cancels its background loops, disconnects music players, closes Redis and
+cancels its background loops (the watchdog stands down during shutdown), disconnects music players, closes Redis and
 Lavalink connections and exits (grace period 30 s). The dashboard (uvicorn)
 handles SIGTERM itself. SQLite in WAL mode is crash-safe even on a hard kill.
 
@@ -254,7 +270,7 @@ handles SIGTERM itself. SQLite in WAL mode is crash-safe even on a hard kill.
 | Backups | ✅ Script + timer above (manual setup) |
 | Dashboard auth | ✅ Discord OAuth, CSRF, per-server permission re-checks |
 | Single-host design | ⚠️ One bot process, one SQLite file. Fine for a hobby/community bot on one machine; not designed for sharding or multiple replicas. |
-| Unhealthy ≠ restart | ⚠️ Podman marks a container unhealthy but compose can't express "restart on unhealthy". A crash still restarts it. |
+| Unhealthy → restart | ✅ The bot restarts itself: a watchdog exits the process after 15 minutes without Discord (`WATCHDOG_TIMEOUT_SECONDS`), even if it is frozen, and the restart policy starts a new one. Crashed background loops are restarted within 30 s. Quadlets also need `Restart=always` and `HealthOnFailure=kill` (section 3). |
 | Live Discord / Lavalink testing | ⚠️ Not performed in this audit (no credentials or Lavalink available). See `AUDIT.md`. |
 | Lavalink image download | ⚠️ `lavalink/Dockerfile` downloads `Lavalink.jar` from GitHub without a checksum. |
 
