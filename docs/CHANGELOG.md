@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - fix: dashboard 500 errors (2026-12-21)
+
+- The dashboard image was missing `core/roles.py` and `core/requester.py`
+  (needed since the 2026-12-21 safety pass), so Welcome & Roles, Reaction
+  Roles and every queued moderation action (kick, ban, timeout, purge, ...)
+  failed with "Internal Server Error". Both files are now in the image, and a
+  new test rebuilds the image's file layout and imports every shared module
+  the dashboard uses, so a missing file fails the build instead of production.
+
 ## Unreleased - dashboard styles, themes and birthday sign-ups (2026-12-21)
 
 - **Birthday sign-ups.** New switch on the dashboard's Birthdays page: "Let
