@@ -7,8 +7,17 @@ lavalink:
     # The built-in YouTube source in Lavalink is deprecated and no longer
     # updated, so YouTube playback goes through this plugin instead.
     # https://github.com/lavalink-devs/youtube-source
-    - dependency: "dev.lavalink.youtube:youtube-plugin:1.18.2"
-      repository: "https://maven.lavalink.dev/releases"
+    #
+    # Pinned to a development build (2026-11-13, commit e41dd95) instead of
+    # the 1.18.2 release: 1.18.2's TV client fails with "The page needs to be
+    # reloaded" (youtube-source issue #226), fixed after it by #233 (a
+    # PlayStation 4 User-Agent for TV), plus later cipher and visitor-data
+    # fixes. It's from before the 2.0.0 OAuth rewrite (2026-12-18), so the
+    # flat oauth.refreshToken setting below still applies. Move back to a
+    # release once one newer than 1.18.2 is out.
+    - dependency: "dev.lavalink.youtube:youtube-plugin:e41dd95f8bd134b51e75080fb28cc805fecb431a"
+      repository: "https://maven.lavalink.dev/snapshots"
+      snapshot: true
 
   server:
     # Always overridden at runtime by LAVALINK_SERVER_PASSWORD (set from
