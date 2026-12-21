@@ -21,7 +21,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from core.utils import manager_or_permission
+from core.utils import fit_lines, manager_or_permission
 
 logger = logging.getLogger("logging_cog")
 
@@ -215,7 +215,7 @@ class LoggingCog(commands.Cog, name="Logging"):
         if ignored:
             lines.append("")
             lines.append("Ignored channels: " + ", ".join(f"<#{c}>" for c in ignored))
-        embed = discord.Embed(title="Logging configuration", description="\n".join(lines), color=_COLOR_NEUTRAL)
+        embed = discord.Embed(title="Logging configuration", description=fit_lines(lines, 4000), color=_COLOR_NEUTRAL)
         await interaction.response.send_message(embed=embed)
 
     @logging_group.command(name="setup", description="Auto-create any missing log channels and wire them up")
@@ -919,9 +919,9 @@ class LoggingCog(commands.Cog, name="Logging"):
                 description=f"**{after.mention}'s roles changed**", color=_COLOR_EDIT, timestamp=discord.utils.utcnow()
             )
             if added:
-                embed.add_field(name="Added", value=", ".join(r.mention for r in added), inline=False)
+                embed.add_field(name="Added", value=fit_lines([r.mention for r in added], 1024, ", "), inline=False)
             if removed:
-                embed.add_field(name="Removed", value=", ".join(r.mention for r in removed), inline=False)
+                embed.add_field(name="Removed", value=fit_lines([r.mention for r in removed], 1024, ", "), inline=False)
             entry = await self._find_audit_actor(after.guild, discord.AuditLogAction.member_role_update, after.id)
             if entry is not None and entry.user is not None:
                 embed.add_field(name="Changed by", value=str(entry.user), inline=True)

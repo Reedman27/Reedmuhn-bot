@@ -14,7 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.utils import manager_or_permission
+from core.utils import fit_lines, manager_or_permission
 
 CASE_ACTION_LABELS = {
     "warn": "Warn",
@@ -90,7 +90,7 @@ class Cases(commands.Cog):
         active = self.bot.db.count_active_cases_for_user(interaction.guild.id, user.id)
         embed = discord.Embed(
             title=f"Cases for {user.display_name}",
-            description="\n".join(lines),
+            description=fit_lines(lines, 4000),
             color=discord.Color.blurple(),
         )
         embed.set_footer(text=f"{active} active case{'s' if active != 1 else ''}")
@@ -167,7 +167,7 @@ class Cases(commands.Cog):
 
         embed = discord.Embed(
             title=f"Notes on {user.display_name}",
-            description="\n".join(lines),
+            description=fit_lines(lines, 4000),
             color=discord.Color.dark_gray(),
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)

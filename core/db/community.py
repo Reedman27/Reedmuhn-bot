@@ -189,11 +189,16 @@ class CommunityMixin:
     # ---- birthdays ----
 
     def set_birthday(self, guild_id: int, user_id: int, month: int, day: int) -> None:
+        """Saving the same date again keeps last_announced_year, so it can't
+        be used to repeat today's announcement."""
         self.conn.execute(
             """INSERT INTO birthdays (guild_id, user_id, month, day, last_announced_year)
                VALUES (?, ?, ?, ?, NULL)
                ON CONFLICT(guild_id, user_id) DO UPDATE SET
-                   month = excluded.month, day = excluded.day, last_announced_year = NULL""",
+                   month = excluded.month, day = excluded.day,
+                   last_announced_year = CASE
+                       WHEN birthdays.month = excluded.month AND birthdays.day = excluded.day
+                       THEN birthdays.last_announced_year END""",
             (guild_id, user_id, month, day),
         )
         self.conn.commit()

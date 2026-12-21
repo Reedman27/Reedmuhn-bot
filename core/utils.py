@@ -195,6 +195,14 @@ def _role_reward_delay(exc, attempts: int) -> int:
     return min(ROLE_REWARD_MAX_DELAY, base * (2 ** min(attempts, 6)))
 
 
+def reward_role_problem(role) -> str | None:
+    """Why a role must not be handed out as an automatic reward, or None.
+    Hierarchy isn't checked: that is fixable, so it goes to the retry queue."""
+    from core.roles import auto_grant_problem
+
+    return auto_grant_problem(role)
+
+
 async def grant_role_reward(db, member, role, reason: str, kind: str, logger=None) -> bool:
     """Grant one earned reward role. On failure the reward is queued for retry
     (and visible in the dashboard) rather than silently dropped. Returns True
@@ -206,6 +214,10 @@ async def grant_role_reward(db, member, role, reason: str, kind: str, logger=Non
     if role in member.roles:
         db.resolve_role_reward_for(member.guild.id, member.id, role.id)
         return True
+    if (problem := reward_role_problem(role)):
+        if logger is not None:
+            logger.warning("%s reward: role %s not given in guild %s: %s", kind, role.id, member.guild.id, problem)
+        return False
     try:
         await member.add_roles(role, reason=reason)
     except discord.HTTPException as exc:
@@ -253,7 +265,7 @@ async def retry_pending_role_rewards(bot, db, logger=None, limit: int = 50) -> N
             except discord.HTTPException as exc:
                 db.defer_role_reward(reward_id, now + _role_reward_delay(exc, attempts), str(exc))
                 continue
-        if role in member.roles:
+        if role in member.roles or reward_role_problem(role):
             db.resolve_role_reward(reward_id)
             continue
         if attempts >= ROLE_REWARD_MAX_ATTEMPTS:
@@ -309,6 +321,9 @@ async def retry_pending_role_ops(bot, db, logger=None, limit: int = 50) -> None:
         if (action == "add" and has_role) or (action == "remove" and not has_role):
             db.resolve_role_op(op_id)
             continue
+        if action == "add" and reward_role_problem(role):
+            db.resolve_role_op(op_id)  # became too powerful to give out
+            continue
         if attempts >= ROLE_REWARD_MAX_ATTEMPTS:
             if logger is not None:
                 logger.error(
@@ -328,6 +343,35 @@ async def retry_pending_role_ops(bot, db, logger=None, limit: int = 50) -> None:
         db.resolve_role_op(op_id)
         if logger is not None:
             logger.info("reaction role: repaired %s of role %s for %s in guild %s", action, role_id, user_id, guild_id)
+
+
+def text_pages(lines: list[str], limit: int = 1900) -> list[str]:
+    """Join lines into as few pages as fit under one of Discord's limits
+    (2,000 characters per message, 4,096 per embed description)."""
+    pages = [""]
+    for line in lines:
+        if len(line) > limit:
+            line = line[:limit - 1] + "…"
+        if pages[-1] and len(pages[-1]) + 1 + len(line) > limit:
+            pages.append("")
+        pages[-1] += ("\n" if pages[-1] else "") + line
+    return pages
+
+
+def fit_lines(lines: list[str], limit: int = 1900, sep: str = "\n") -> str:
+    """Join as many lines as fit, then say how many were left out. Without
+    this Discord rejects the whole message once a list grows too long."""
+    lines = [line if len(line) <= limit // 3 else line[:limit // 3 - 1] + "…" for line in lines]
+    text = sep.join(lines)
+    if len(text) <= limit:
+        return text
+    kept, room = [], limit - 24  # room for "…and 1000000 more"
+    for line in lines:
+        room -= len(line) + len(sep)
+        if room < 0:
+            break
+        kept.append(line)
+    return sep.join(kept + [f"…and {len(lines) - len(kept)} more"])
 
 
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}

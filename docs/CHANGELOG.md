@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased - fix: bugs found in the follow-up audits (2026-12-21)
+
+- **Level and invite rewards can't be a role with moderation or admin
+  permissions any more**, matching reaction roles, autorole and verification.
+  Checked on the dashboard and again each time a role is given.
+- **The bot never pings @everyone or a role unless a feature means to.** An
+  RSS or Twitch title, a member's name or text in a fun command could.
+- **A deleted RSS post or YouTube video no longer re-announces older ones.**
+- `/music queue`, `/music search`, warnings, cases, notes, reports, rules,
+  banned words, YouTube watches, level roles, logging status and role-change
+  logs no longer fail when the list is longer than Discord allows. Rules
+  continue in more messages; the others end with "...and N more".
+- `/music playlist create` (with a link), `add` and `play` no longer time out on
+  slow lookups, and `create` says when a link couldn't be imported.
+- XP boost and level roles must be a role that exists in the server.
+
+## Unreleased - fix: reaction-role and birthday bugs (2026-12-21)
+
+- Deleting a reaction-role message (or its channel) now removes its bindings;
+  the dashboard and `/reactionrole list` used to keep showing it.
+- `/reactionrole list` works past about 15 bindings: it exceeded Discord's
+  2,000-character limit and failed. Long lists are split over messages.
+- A reaction made while Discord had a temporary problem looking up the member
+  is retried instead of lost.
+- February 29 birthdays are announced on February 28 in non-leap years; they
+  were skipped.
+- Saving the same birthday again no longer repeats that day's announcement.
+
 ## Unreleased - fix: dashboard 500 errors (2026-12-21)
 
 - The dashboard image was missing `core/roles.py` and `core/requester.py`

@@ -228,7 +228,36 @@ class ReactionRoles(commands.Cog):
         for msg_id, chan_id, emoji, role_id in rows:
             jump_url = f"https://discord.com/channels/{interaction.guild.id}/{chan_id}/{msg_id}"
             lines.append(f"{emoji} -> <@&{role_id}> on [message]({jump_url})")
-        await interaction.response.send_message("\n".join(lines), ephemeral=True)
+        # Discord refuses messages over 2,000 characters: about 15 bindings.
+        first, *rest = utils.text_pages(lines)
+        await interaction.response.send_message(first, ephemeral=True)
+        for page in rest:
+            await interaction.followup.send(page, ephemeral=True)
+
+    # Forget the bindings of a menu that was deleted, so the dashboard and
+    # /reactionrole list don't keep showing it.
+    @commands.Cog.listener()
+    async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent):
+        if payload.guild_id is not None:
+            self._forget_message(payload.guild_id, payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent):
+        if payload.guild_id is not None:
+            for message_id in payload.message_ids:
+                self._forget_message(payload.guild_id, message_id)
+
+    @commands.Cog.listener()
+    async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel):
+        for message_id in {row[0] for row in self.bot.db.list_reaction_roles(channel.guild.id) if row[1] == channel.id}:
+            self._forget_message(channel.guild.id, message_id)
+
+    def _forget_message(self, guild_id: int, message_id: int) -> None:
+        # Look first: nearly every deleted message has no bindings, and a
+        # read doesn't take the database's write lock.
+        if self.bot.db.list_reaction_roles_for_message(guild_id, message_id):
+            self.bot.db.remove_reaction_roles_for_message(guild_id, message_id)
+            logger.info("reaction-role message %s in guild %s was deleted; bindings removed", message_id, guild_id)
 
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent):
@@ -260,6 +289,14 @@ class ReactionRoles(commands.Cog):
                 member = await guild.fetch_member(payload.user_id)
             except discord.NotFound:
                 return  # they left the server
+            except discord.HTTPException as exc:
+                # Temporary Discord problem: let the retry loop finish it.
+                self.bot.db.queue_role_op(
+                    guild.id, payload.user_id, role.id, "add" if giving else "remove",
+                    "Reaction role", next_attempt_at=int(time.time()) + 60,
+                    error=f"{type(exc).__name__}: {exc}",
+                )
+                return
         if member.bot:
             return
         if giving and (problem := auto_grant_problem(role, guild.me)):

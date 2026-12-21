@@ -215,7 +215,9 @@ class Tickets(commands.Cog, name="Tickets"):
         )
         embed.add_field(name="Opened by", value=interaction.user.mention, inline=True)
         mention_text = support_role.mention if support_role is not None else ""
-        await channel.send(content=f"{interaction.user.mention} {mention_text}".strip(), embed=embed, view=TicketCloseView(self.bot))
+        await channel.send(content=f"{interaction.user.mention} {mention_text}".strip(), embed=embed, view=TicketCloseView(self.bot),
+                           allowed_mentions=discord.AllowedMentions(
+                               everyone=False, users=[interaction.user], roles=[support_role] if support_role else False))
         await interaction.followup.send(f"Opened {channel.mention}.", ephemeral=True)
         await self._log(interaction.guild, f"ticket #{ticket_id} opened", interaction.user.id, channel)
 

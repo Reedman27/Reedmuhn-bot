@@ -44,6 +44,7 @@ from voicelink.filters import Filters
 from voicelink.lyrics import LYRICS_PLATFORMS
 from voicelink.pool import NodePool
 from voicelink.exceptions import NodeCreationError, VoicelinkException
+from core.utils import fit_lines
 from voicelink.utils import format_ms, format_to_ms
 
 logger = logging.getLogger("music")
@@ -429,7 +430,7 @@ class Music(commands.Cog, name="Music"):
                 await interaction.followup.send("No results found.", ephemeral=True)
                 return
             lines = [f"**{i}.** [{t.title}]({t.uri}) — `{t.formatted_length}` — {t.author}" for i, t in enumerate(tracks[:10], 1)]
-            await interaction.followup.send("🔎 **Search results**\n" + "\n".join(lines), ephemeral=True)
+            await interaction.followup.send("🔎 **Search results**\n" + fit_lines(lines), ephemeral=True)
         except Exception as exc:
             await self._send_error(interaction, str(exc)[:1000])
 
@@ -459,7 +460,7 @@ class Music(commands.Cog, name="Music"):
             lines.append(f"`{i:02}` [{track.title}]({track.uri}) — `{track.formatted_length}` — {track.requester.mention if track.requester else 'unknown'}")
         if not lines:
             lines.append("The queue is empty.")
-        await interaction.response.send_message("🎶 **Queue**\n" + "\n".join(lines))
+        await interaction.response.send_message("🎶 **Queue**\n" + fit_lines(lines))
 
     @music.command(name="pause", description="Pause the current track")
     async def pause(self, interaction: discord.Interaction):
@@ -657,6 +658,9 @@ class Music(commands.Cog, name="Music"):
     @playlist.command(name="create", description="Create a personal playlist")
     @app_commands.describe(name="Playlist name", link="Optional playlist URL to import")
     async def playlist_create(self, interaction: discord.Interaction, name: str, link: str = None):
+        # Importing can take longer than the 3 seconds Discord allows for a
+        # first reply; same for add and play below.
+        await interaction.response.defer()
         user = await SQLiteMusicDB.get_user(interaction.user.id, need_copy=True)
         playlists = user.setdefault("playlist", {})
         max_playlists, _, _ = Config.get_playlist_config()
@@ -666,6 +670,7 @@ class Music(commands.Cog, name="Music"):
             return await self._send_error(interaction, "A playlist with that name already exists.")
         new_id = str(max([int(k) for k in playlists.keys() if str(k).isdigit()] or [199]) + 1)
         playlists[new_id] = {"tracks": [], "perms": {"read": [], "write": [], "remove": []}, "name": name[:80], "type": "playlist"}
+        note = ""
         if link:
             try:
                 node = NodePool.get_node()
@@ -675,15 +680,16 @@ class Music(commands.Cog, name="Music"):
                 playlists[new_id]["tracks"] = [t.track_id for t in tracks[:max_tracks]]
             except Exception as exc:
                 logger.warning("Playlist link import failed for user %s: %s", interaction.user.id, exc)
+                note = " I couldn't import that link, so it's empty."
         await SQLiteMusicDB.update_user(interaction.user.id, {"$set": {f"playlist.{new_id}": playlists[new_id]}})
-        await interaction.response.send_message(f"📂 Created playlist **{name[:80]}**.")
+        await interaction.followup.send(f"📂 Created playlist **{name[:80]}**.{note}")
 
     @playlist.command(name="list", description="List your saved playlists")
     async def playlist_list(self, interaction: discord.Interaction):
         user = await SQLiteMusicDB.get_user(interaction.user.id, need_copy=True)
         playlists = user.get("playlist", {})
         lines = [f"• **{p.get('name', pid)}** — {len(p.get('tracks', []))} tracks" for pid, p in playlists.items()]
-        await interaction.response.send_message("📂 **Your playlists**\n" + "\n".join(lines) if lines else "You have no playlists.", ephemeral=True)
+        await interaction.response.send_message("📂 **Your playlists**\n" + fit_lines(lines) if lines else "You have no playlists.", ephemeral=True)
 
     @playlist.command(name="delete", description="Delete one of your playlists")
     @app_commands.describe(name="Exact playlist name")
@@ -699,6 +705,7 @@ class Music(commands.Cog, name="Music"):
     @playlist.command(name="add", description="Add a song to one of your playlists")
     @app_commands.describe(name="Exact playlist name", query="Song name or URL")
     async def playlist_add(self, interaction: discord.Interaction, name: str, query: str):
+        await interaction.response.defer()
         user = await SQLiteMusicDB.get_user(interaction.user.id, need_copy=True)
         playlists = user.get("playlist", {})
         target_id = next((pid for pid, p in playlists.items() if p.get("name", "").casefold() == name.casefold()), None)
@@ -713,11 +720,12 @@ class Music(commands.Cog, name="Music"):
         updated = playlists[target_id].get("tracks", []) + [t.track_id for t in tracks]
         updated = updated[:max_tracks]
         await SQLiteMusicDB.update_user(interaction.user.id, {"$set": {f"playlist.{target_id}.tracks": updated}})
-        await interaction.response.send_message(f"➕ Added **{len(tracks[:max_tracks])}** track(s) to **{name}**.")
+        await interaction.followup.send(f"➕ Added **{len(tracks[:max_tracks])}** track(s) to **{name}**.")
 
     @playlist.command(name="play", description="Play a saved playlist")
     @app_commands.describe(name="Exact playlist name")
     async def playlist_play(self, interaction: discord.Interaction, name: str):
+        await interaction.response.defer()
         player = self._player(interaction.guild) or await voicelink.connect_channel(interaction)
         if not self._in_player_channel(interaction, player):
             return await self._send_error(interaction, "Join the music voice channel first.")
@@ -738,7 +746,7 @@ class Music(commands.Cog, name="Music"):
         await player.add_track(resolved)
         if not player.is_playing:
             await player.do_next()
-        await interaction.response.send_message(f"▶️ Loaded **{len(resolved)}** tracks from **{name}**.")
+        await interaction.followup.send(f"▶️ Loaded **{len(resolved)}** tracks from **{name}**.")
 
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         # discord.py runs the tree-wide handler (bot.py) after this one; this

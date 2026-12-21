@@ -175,7 +175,11 @@ class MyBot(commands.Bot):
         # command that lists nothing useful (every command here is a slash
         # command) and clashes with any custom command named !help. /help
         # (cogs/utility/help.py) replaces it.
-        super().__init__(command_prefix="!", intents=intents, help_command=None)
+        # allowed_mentions: text from members, RSS feeds or Twitch titles must
+        # never ping @everyone or a role through the bot. A feature that pings
+        # a role on purpose says so on that one message.
+        super().__init__(command_prefix="!", intents=intents, help_command=None,
+                         allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True))
         db_path = os.environ.get("DB_PATH", "data/bot.db")
         configure_persistent_logging(db_path)
         self.db = Db(db_path)

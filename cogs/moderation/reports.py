@@ -18,7 +18,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.utils import manager_or_permission
+from core.utils import fit_lines, manager_or_permission
 
 logger = logging.getLogger("reports")
 
@@ -84,7 +84,7 @@ class Reports(commands.Cog):
             lines.append(f"`#{r['id']}` <@{r['target_user_id']}> - reported by <@{r['reporter_id']}>: {r['reason']}")
         embed = discord.Embed(
             title="Open reports",
-            description="\n".join(lines),
+            description=fit_lines(lines, 4000),
             color=discord.Color.gold(),
         )
         embed.set_footer(text="Review and resolve these on the dashboard's Reports page")

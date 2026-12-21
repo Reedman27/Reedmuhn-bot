@@ -260,6 +260,10 @@ async def add_extras_level_role(request: Request, guild_id: int, level: int = Fo
         return r
     if level < 1:
         return RedirectResponse(f"/guild/{guild_id}/leveling?error=levelrolelevel", status_code=303)
+    if not validate_role(guild_id, role_id):
+        return RedirectResponse(f"/guild/{guild_id}/leveling?error=role", status_code=303)
+    if role_id in auto_grant_role_problems(guild_id):
+        return RedirectResponse(f"/guild/{guild_id}/leveling?error=roleperm", status_code=303)
     db.set_extras_level_role(guild_id, level, role_id)
     return RedirectResponse(f"/guild/{guild_id}/leveling?saved=1", status_code=303)
 
@@ -296,6 +300,8 @@ async def add_extras_boost_role_route(request: Request, guild_id: int, role_id: 
         return r
     if multiplier < 1.0 or multiplier > 10.0:
         return RedirectResponse(f"/guild/{guild_id}/leveling?error=boostmultiplier", status_code=303)
+    if not validate_role(guild_id, role_id):
+        return RedirectResponse(f"/guild/{guild_id}/leveling?error=role", status_code=303)
     db.set_extras_xp_boost_role(guild_id, role_id, multiplier)
     return RedirectResponse(f"/guild/{guild_id}/leveling?saved=1", status_code=303)
 

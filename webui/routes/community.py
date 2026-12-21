@@ -497,6 +497,8 @@ async def add_invite_milestone(request: Request, guild_id: int, invite_count: in
         return r
     if invite_count < 1 or not validate_role(guild_id, role_id):
         return RedirectResponse(f"/guild/{guild_id}/invites?error=milestone", status_code=303)
+    if role_id in auto_grant_role_problems(guild_id):
+        return RedirectResponse(f"/guild/{guild_id}/invites?error=roleperm", status_code=303)
     db.set_invite_milestone(guild_id, invite_count, role_id)
     return RedirectResponse(f"/guild/{guild_id}/invites?flash=saved", status_code=303)
 

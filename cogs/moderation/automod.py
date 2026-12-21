@@ -57,7 +57,7 @@ RESOLVING_ACTIONS = {"mute_role", "timeout", "kick", "ban", "tempban"}
 MAX_TIMEOUT_SECONDS = 28 * 86400
 
 
-from core.utils import manager_or_permission
+from core.utils import fit_lines, manager_or_permission
 
 class AutoMod(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -236,7 +236,7 @@ class AutoMod(commands.Cog):
             await interaction.response.send_message("No banned words are configured.", ephemeral=True)
             return
         await interaction.response.send_message(
-            "Banned words: " + ", ".join(f"`{w}`" for w in words),
+            "Banned words: " + fit_lines([f"`{w}`" for w in words], sep=", "),
             ephemeral=True,
         )
 
@@ -315,7 +315,7 @@ class AutoMod(commands.Cog):
             lines.append(f"`#{item['id']}` <@{item['user_id']}> in <#{item['channel_id']}>: {snippet}")
         embed = discord.Embed(
             title="AutoMod review queue",
-            description="\n".join(lines),
+            description=fit_lines(lines, 4000),
             color=discord.Color.orange(),
         )
         embed.set_footer(text="/automod queueconfirm <id> or /automod queuedismiss <id> to resolve one")

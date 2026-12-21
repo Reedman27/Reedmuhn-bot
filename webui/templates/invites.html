@@ -19,7 +19,7 @@
 <section class="card">
     <h2>Milestone roles</h2>
     <p class="hint">Automatically hand out a role once someone's invite count crosses a threshold - e.g. 10 invites → @Recruiter. Awarded the moment a tracked join pushes them over.</p>
-    {% if request.query_params.get("error") == "milestone" %}<p class="error">Pick a role and a count of at least 1.</p>{% endif %}
+    {% if request.query_params.get("error") == "milestone" %}<p class="error">Pick a role and a count of at least 1.</p>{% elif request.query_params.get("error") == "roleperm" %}<p class="error">That role has moderation or admin permissions (such as Ban Members or Manage Roles), or belongs to a bot, so Reedmuhn won't hand it out automatically. Pick a role without them.</p>{% endif %}
     {% if milestones %}
     <table><thead><tr><th>Invites</th><th>Role</th><th></th></tr></thead><tbody>
         {% for m in milestones %}

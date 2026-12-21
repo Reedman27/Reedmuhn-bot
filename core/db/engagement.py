@@ -507,6 +507,20 @@ class EngagementMixin:
         self.conn.commit()
         return cur.rowcount > 0
 
+    def get_feed_seen(self, guild_id: int, source: str) -> set[str]:
+        row = self.conn.execute(
+            "SELECT ids FROM feed_seen WHERE guild_id=? AND source=?", (guild_id, source)).fetchone()
+        return set(json.loads(row[0])) if row else set()
+
+    def set_feed_seen(self, guild_id: int, source: str, ids: list[str]) -> None:
+        """Remember which entries a feed held. Writes only when it changed."""
+        if self.get_feed_seen(guild_id, source) == set(ids):
+            return
+        self.conn.execute(
+            "INSERT INTO feed_seen(guild_id,source,ids) VALUES(?,?,?) "
+            "ON CONFLICT(guild_id,source) DO UPDATE SET ids=excluded.ids", (guild_id, source, json.dumps(list(ids))))
+        self.conn.commit()
+
     def list_extras_feeds(self, guild_id: int):
         """Returns [(url, channel_id), ...]."""
         return self.conn.execute(

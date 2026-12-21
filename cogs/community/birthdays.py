@@ -256,6 +256,10 @@ class Birthdays(commands.Cog):
                 continue  # no announcement channel configured - skip silently
 
             due = self.bot.db.birthdays_today(guild_id, today.month, today.day, today.year)
+            if (today.month, today.day) == (2, 28) and not calendar.isleap(today.year):
+                # No Feb 29 this year: announce those on the 28th, the same
+                # day /birthday upcoming shows them.
+                due += self.bot.db.birthdays_today(guild_id, 2, 29, today.year)
             if not due:
                 continue
 

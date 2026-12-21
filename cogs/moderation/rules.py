@@ -13,7 +13,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.utils import manager_or_permission
+from core.utils import manager_or_permission, text_pages
 
 
 class Rules(commands.Cog):
@@ -32,12 +32,14 @@ class Rules(commands.Cog):
             await interaction.response.send_message("No rules have been set for this server yet.")
             return
         lines = [f"**{idx}.** {text}" for idx, (_rule_id, text) in enumerate(rules, start=1)]
-        embed = discord.Embed(
-            title=f"Rules for {interaction.guild.name}",
-            description="\n".join(lines),
-            color=discord.Color.blurple(),
-        )
-        await interaction.response.send_message(embed=embed)
+        # Every rule must be readable, so a long list gets more messages.
+        for number, page in enumerate(text_pages(lines, 4000)):
+            embed = discord.Embed(description=page, color=discord.Color.blurple())
+            if number == 0:
+                embed.title = f"Rules for {interaction.guild.name}"[:256]
+                await interaction.response.send_message(embed=embed)
+            else:
+                await interaction.followup.send(embed=embed)
 
     @rule.command(name="add", description="Add a numbered server rule")
     @app_commands.describe(text="The rule's text")

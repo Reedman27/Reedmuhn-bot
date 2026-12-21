@@ -13,7 +13,7 @@ from core.purge import MAX_PURGE, parse_message_reference, purge_messages
 from core.utils import format_duration, parse_duration, tempnick_self_allowed, can_moderate, removable_roles_for_strip, restore_stripped_roles
 
 
-from core.utils import manager_or_permission
+from core.utils import fit_lines, manager_or_permission
 
 logger = logging.getLogger("moderation")
 
@@ -396,7 +396,7 @@ class Moderation(commands.Cog):
 
         embed = discord.Embed(
             title=f"Warnings for {user.display_name}",
-            description="\n".join(lines),
+            description=fit_lines(lines, 4000),
         )
         await interaction.response.send_message(embed=embed)
 

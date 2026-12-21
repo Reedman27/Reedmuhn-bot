@@ -49,6 +49,11 @@ class SchemaMixin:
         self.conn.execute("""CREATE TABLE IF NOT EXISTS extras_feeds (
             guild_id INTEGER NOT NULL, url TEXT NOT NULL, channel_id INTEGER NOT NULL,
             last_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(guild_id,url))""")
+        # IDs in each RSS/YouTube feed at the last completed check (JSON list),
+        # so a deleted newest post doesn't make every older one look new.
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS feed_seen (
+            guild_id INTEGER NOT NULL, source TEXT NOT NULL, ids TEXT NOT NULL,
+            PRIMARY KEY(guild_id,source))""")
         # Level-up announcements: per-guild on/off, which channel to post in
         # (NULL = wherever the member's message that triggered the level-up
         # was sent), and a {user}/{level}/{server}-style message template.

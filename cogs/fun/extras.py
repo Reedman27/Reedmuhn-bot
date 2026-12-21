@@ -99,6 +99,9 @@ class Extras(commands.Cog):
                     role_id, level, member.guild.id,
                 )
                 continue
+            if (problem := utils.reward_role_problem(role)):
+                logger.warning("level reward: role %s not given in guild %s: %s", role_id, member.guild.id, problem)
+                continue
             if role not in member.roles:
                 to_add.append(role)
         if not to_add:
@@ -334,7 +337,7 @@ class Extras(commands.Cog):
         if not rows:
             return await interaction.response.send_message("No level role rewards configured.")
         await interaction.response.send_message(
-            "\n".join(f"Level **{level}** → <@&{role_id}>" for level, role_id in rows),
+            utils.fit_lines([f"Level **{level}** → <@&{role_id}>" for level, role_id in rows]),
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
@@ -574,19 +577,25 @@ class Extras(commands.Cog):
                 # Stable IDs prevent repeats; initialize silently with the newest entry.
                 newest = entries[0]
                 newest_id = newest.get("id") or newest.get("guid") or newest.get("link") or newest.get("title","")
+                feed_ids = [e.get("id") or e.get("guid") or e.get("link") or e.get("title","") for e in entries]
                 if not last_id:
                     self.db.conn.execute("UPDATE extras_feeds SET last_id=? WHERE guild_id=? AND url=?", (newest_id, gid, url))
+                    self.db.set_feed_seen(gid, url, feed_ids)
                     continue
                 # Walk the whole feed rather than a fixed slice: a burst of
                 # posts between polls used to push older unseen entries past
                 # the 20-entry window, and the cursor then jumped to the newest
                 # one, skipping them permanently.
                 new_entries = []
+                # Already in the feed last time: not new, even if the entry the
+                # cursor points at was deleted (that used to repost them all).
+                seen = self.db.get_feed_seen(gid, url)
                 for entry in entries[:FEED_MAX_BACKLOG]:
                     eid = entry.get("id") or entry.get("guid") or entry.get("link") or entry.get("title","")
                     if eid == last_id:
                         break
-                    new_entries.append(entry)
+                    if eid not in seen:
+                        new_entries.append(entry)
                 else:
                     if len(entries) > FEED_MAX_BACKLOG:
                         logger.warning(
@@ -595,6 +604,7 @@ class Extras(commands.Cog):
                         )
                 guild = self.bot.get_guild(gid); channel = guild.get_channel(cid) if guild else None
                 if not new_entries:
+                    self.db.set_feed_seen(gid, url, feed_ids)
                     continue
                 if channel is None:
                     # Guild/channel unavailable (deleted, bot removed, cache not
@@ -616,6 +626,8 @@ class Extras(commands.Cog):
                         logger.warning("feed %s: couldn't post entry in guild %s: %s", url, gid, exc)
                         break
                     delivered = entry
+                else:
+                    self.db.set_feed_seen(gid, url, feed_ids)
                 if delivered is not None:
                     newest_id = delivered.get("id") or delivered.get("guid") or delivered.get("link") or delivered.get("title","")
                     self.db.conn.execute("UPDATE extras_feeds SET last_id=? WHERE guild_id=? AND url=?", (newest_id, gid, url))

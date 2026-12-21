@@ -166,7 +166,12 @@ def extract_latest_video(feed_text: str):
     return _entry_to_video(feed.entries[0])
 
 
-def extract_new_videos(feed_text: str, last_video_id, limit: int = MAX_BACKLOG_PER_CHECK):
+def feed_video_ids(feed_text: str) -> list[str]:
+    videos = (_entry_to_video(entry) for entry in feedparser.parse(feed_text).entries or [])
+    return [video[0] for video in videos if video is not None]
+
+
+def extract_new_videos(feed_text: str, last_video_id, limit: int = MAX_BACKLOG_PER_CHECK, seen=frozenset()):
     """Every entry newer than `last_video_id`, oldest first.
 
     The feed carries roughly the 15 most recent uploads, so when a channel
@@ -177,7 +182,8 @@ def extract_new_videos(feed_text: str, last_video_id, limit: int = MAX_BACKLOG_P
     If `last_video_id` isn't in the feed at all (the channel uploaded more than
     a feed's worth since the last check, or the video was deleted) only the
     newest entries up to `limit` are returned, which is the most that can be
-    recovered from this feed.
+    recovered from this feed. `seen` (the IDs in the feed at the last check)
+    keeps a deleted video from making the older ones look new.
     """
     feed = feedparser.parse(feed_text)
     entries = list(feed.entries or [])
@@ -190,6 +196,8 @@ def extract_new_videos(feed_text: str, last_video_id, limit: int = MAX_BACKLOG_P
             continue
         if video[0] == last_video_id:
             break
+        if video[0] in seen:
+            continue
         newer.append(video)
         if len(newer) >= limit:
             break
@@ -197,7 +205,7 @@ def extract_new_videos(feed_text: str, last_video_id, limit: int = MAX_BACKLOG_P
     return newer
 
 
-from core.utils import manager_or_permission
+from core.utils import fit_lines, manager_or_permission
 
 class YouTube(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -272,7 +280,7 @@ class YouTube(commands.Cog):
             if notify_lives and live_announce_channel_id and live_announce_channel_id != announce_channel_id:
                 line += f" (lives in <#{live_announce_channel_id}>)"
             lines.append(line)
-        await interaction.response.send_message("\n".join(lines))
+        await interaction.response.send_message(fit_lines(lines))
 
     @tasks.loop(minutes=CHECK_INTERVAL_MINUTES)
     async def check_feeds(self):
@@ -307,17 +315,20 @@ class YouTube(commands.Cog):
                 return
             text = await resp.text()
 
+        seen_key = f"youtube:{yt_channel_id}"
         if last_video_id is None:
             # First time watching this channel - establish a baseline only.
             latest = extract_latest_video(text)
             if latest is None:
                 return
             self.bot.db.set_youtube_last_video(guild_id, yt_channel_id, latest[0])
+            self.bot.db.set_feed_seen(guild_id, seen_key, feed_video_ids(text))
             self.bot.db.record_bot_event("youtube.baseline", guild_id, None, None, f"channel={yt_channel_id} video={latest[0]}")
             return
 
-        pending = extract_new_videos(text, last_video_id)
+        pending = extract_new_videos(text, last_video_id, seen=self.bot.db.get_feed_seen(guild_id, seen_key))
         if not pending:
+            self.bot.db.set_feed_seen(guild_id, seen_key, feed_video_ids(text))
             return  # nothing new since last check
 
         # Oldest unseen first. The cursor advances one video at a time and only
@@ -361,6 +372,7 @@ class YouTube(commands.Cog):
             self.bot.db.set_youtube_last_video(guild_id, yt_channel_id, video_id)
             event_type = "youtube.live_announced" if is_live else "youtube.announced"
             self.bot.db.record_bot_event(event_type, guild_id, None, target_channel_id, f"channel={yt_channel_id} video={video_id}")
+        self.bot.db.set_feed_seen(guild_id, seen_key, feed_video_ids(text))
 
     @check_feeds.before_loop
     async def before_check_feeds(self):
