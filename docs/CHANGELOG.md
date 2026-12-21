@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased - dashboard styles, themes and birthday sign-ups (2026-12-21)
+
+- **Birthday sign-ups.** New switch on the dashboard's Birthdays page: "Let
+  members add their own birthday" (on by default, as before). Off stops
+  `/birthday set`, `/birthday remove` and the sign-up buttons; saved
+  birthdays stay. New `/birthday panel` posts a sign-up message with "Add my
+  birthday" (a short month/day form) and "Remove mine" buttons, which keep
+  working after restarts. The setting is included in config snapshots.
+- **Wii and PS3 styles follow your theme.** They used fixed colours; now they
+  use the theme picked in Dashboard Settings, like Original. New "Wii" and
+  "PS3" themes bring back the consoles' own colours. The PS3 menu gained a
+  Settings category (it had no way to reach Dashboard Settings).
+- **Original style fixes:** the top bar stays put while scrolling and the
+  sidebar fills the window (it left a gap at the bottom); the server name is
+  centred in the top bar; pages no longer jump sideways between short and
+  long pages; on phones the menu folds behind a Menu button instead of
+  filling the top of every page; switches sit beside their label again (a
+  generic checkbox rule was stacking them) and use theme colours.
+- **Updates show up straight away:** CSS and JavaScript are now revalidated
+  on every load, so a browser can't keep an old stylesheet after an update.
+- Page titles all read "Page - Server", and the bot name is spelled
+  "Reedmuhn" consistently.
+
 ## Unreleased - purge after a message (2026-12-21)
 
 - `/moderation purge` has a new `after` option: paste a message link or ID

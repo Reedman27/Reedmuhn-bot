@@ -593,11 +593,16 @@ body.centered {
 }
 
 /* ---- app shell: compact header + persistent feature sidebar ---- */
+/* Always reserve the scrollbar's space, so the page doesn't shift sideways
+   between short pages (no scrollbar) and long ones. */
+html { scrollbar-gutter: stable; scroll-padding-top: 64px; } /* in-page links land below the sticky top bar */
+.sidebar-toggle { display:none; align-items:center; gap:.35rem; margin:0; padding:.3rem .6rem; background:transparent; border:1px solid var(--border); border-radius:7px; color:var(--text); font:inherit; font-size:.85rem; cursor:pointer; }
+.sidebar-toggle:hover, .sidebar-toggle:focus-visible { background:var(--accent-dim); }
 .shell { display:grid; min-height:100vh; grid-template-columns:240px minmax(0,1fr); grid-template-rows:52px minmax(0,1fr); grid-template-areas:"nav nav" "sidebar main"; }
-.topnav-bar { grid-area:nav; display:flex; align-items:center; gap:1rem; padding:.65rem 1.1rem; background:var(--sidebar); border-bottom:1px solid var(--border); }
+.topnav-bar { grid-area:nav; position:sticky; top:0; z-index:40; display:flex; align-items:center; gap:1rem; padding:.65rem 1.1rem; background:var(--sidebar); border-bottom:1px solid var(--border); }
 .topnav-brand { font-weight:700; font-size:1rem; white-space:nowrap; }
 .topnav-bar .server-name { color:var(--muted); font-size:.88rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.sidebar { grid-area:sidebar; width:240px; min-height:calc(100vh - 52px); position:sticky; top:0; align-self:start; max-height:calc(100vh - 52px); overflow:hidden; background:var(--sidebar); border-right:1px solid var(--border); display:flex; flex-direction:column; padding:1rem .75rem; }
+.sidebar { grid-area:sidebar; width:240px; min-height:calc(100vh - 52px); position:sticky; top:52px; align-self:start; max-height:calc(100vh - 52px); overflow:hidden; background:var(--sidebar); border-right:1px solid var(--border); display:flex; flex-direction:column; padding:1rem .75rem; }
 .sidebar nav { display:flex; flex-direction:column; gap:.15rem; flex-grow:1; min-height:0; }
 .sidebar-nav { overflow-y:auto; overflow-x:hidden; padding-right:.2rem; scrollbar-width:thin; }
 .nav-group { margin-bottom:.3rem; }
@@ -615,10 +620,21 @@ body.centered {
 main { grid-area:main; max-width:980px; margin:0 auto; padding:2rem 1.75rem; width:100%; min-width:0; }
 @media (max-width:760px) {
  .shell { grid-template-columns:1fr; grid-template-rows:52px auto 1fr; grid-template-areas:"nav" "sidebar" "main"; }
- .sidebar { width:100%; min-height:0; max-height:42vh; position:static; border-right:0; border-bottom:1px solid var(--border); padding:.5rem .65rem; }
+ .sidebar { width:100%; min-height:0; max-height:70vh; position:static; border-right:0; border-bottom:1px solid var(--border); padding:.5rem .65rem; }
+ /* Phones: the page menu folds away behind the Menu button (sidebar.js)
+    instead of filling the top of every page. Without JavaScript it stays open. */
+ html.js-nav .sidebar { display:none; }
+ html.js-nav body.sidebar-open .sidebar { display:flex; }
+ html.js-nav .sidebar-toggle { display:inline-flex; }
+ .topnav-bar { gap:.6rem; padding:.65rem .8rem; }
  .sidebar-nav { overflow-y:auto; }
  .sidebar-footer { margin-top:.25rem; padding-top:.35rem; }
  main { padding:1.25rem 1rem; }
+}
+
+@media (max-width:480px) {
+ /* The server name matters more than the bot name on a phone. */
+ html[data-dashboard-layout="original"] .topnav-brand .brand-name { display:none; }
 }
 
 /* ---- shared components ---- */
@@ -661,7 +677,7 @@ input[type="checkbox"], input[type="radio"] {
     vertical-align: middle;
 }
 
-label:has(input[type="checkbox"]), label:has(input[type="radio"]) {
+label:not(.toggle-row):has(input[type="checkbox"]), label:not(.toggle-row):has(input[type="radio"]) {
     display: block;
     color: var(--text);
     font-size: 0.95rem;
@@ -869,14 +885,6 @@ select option {
 }
 .success { color: var(--accent); }
 
-.server-name {
-    color: var(--muted);
-    font-size: 0.82rem;
-    padding: 0 0.5rem 0.9rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
 
 .guild-list {
     display: grid;
@@ -1160,7 +1168,7 @@ select option {
     max-height: min(60vh, 380px);
     overflow-y: auto;
     padding: 0.35rem;
-    z-index: 30;
+    z-index: 45; /* above the sticky top bar (40) */
 }
 .theme-menu-panel[hidden] { display: none; }
 
@@ -1198,10 +1206,12 @@ select option {
 
 .analytics-settings { margin-top: 1.5rem; }
 .toggle-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .65rem; margin: 1rem 0; }
-.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem 1rem; border: 1px solid var(--surface1, #313244); border-radius: .7rem; cursor: pointer; }
+/* The generic label:has(checkbox) rule skips .toggle-row; it used to win and
+   stack the switch under its text. */
+label.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem 1rem; border: 1px solid var(--border); border-radius: .7rem; cursor: pointer; }
 .toggle-row span { display: flex; flex-direction: column; gap: .2rem; }
-.toggle-row small { opacity: .65; }
-.toggle-row input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--blue, #89b4fa); }
+.toggle-row small { color: var(--muted); }
+.toggle-row input[type="checkbox"] { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--accent); }
 
 /* Channel Feed */
 .feed-messages { display: flex; flex-direction: column; gap: 0.9rem; max-height: 70vh; overflow-y: auto; }
@@ -1321,6 +1331,12 @@ select option {
 [data-theme-preview="forest"] { --bg:#101813; --card:#18241b; --sidebar:#0b110d; --text:#e4f0e4; --muted:#9caf9d; --accent:#7dbb88; --border:#2e4633; --danger:#db7575; }
 [data-theme="paper"] { --bg:#f3efe6; --card:#fffdf8; --sidebar:#e6dfd1; --text:#28251f; --muted:#726c60; --accent:#8b6f47; --border:#d3c8b7; --danger:#b84f4f; --accent-dim:#d3c8b7; --accent-contrast:#fffdf8; --shadow:0 6px 16px rgba(40,37,31,.12); }
 [data-theme-preview="paper"] { --bg:#f3efe6; --card:#fffdf8; --sidebar:#e6dfd1; --text:#28251f; --muted:#756f63; --accent:#8b6f47; --border:#d3c8b7; --danger:#b84f4f; }
+/* Console themes: the Wii and PS3 styles' original colours. They work with
+   any style, and give the console styles their classic look. */
+[data-theme="wii"] { color-scheme:light; --bg:#e9ecee; --card:#ffffff; --sidebar:#f6f7f8; --text:#3c4650; --muted:#5f6973; --accent:#167cb0; --border:#cdd3d8; --danger:#c9473d; --accent-dim:#dbeaf3; --accent-contrast:#ffffff; --shadow:none; }
+[data-theme-preview="wii"] { --bg:#e9ecee; --card:#ffffff; --sidebar:#f6f7f8; --text:#3c4650; --muted:#5f6973; --accent:#167cb0; --border:#cdd3d8; --danger:#c9473d; --accent-dim:#dbeaf3; --accent-contrast:#ffffff; --shadow:none; }
+[data-theme="ps3"] { color-scheme:dark; --bg:#0a1230; --card:#13204f; --sidebar:#0a1230; --text:#eef2ff; --muted:#a7b6e2; --accent:#ffffff; --border:#2c3a6e; --danger:#ff8a96; --accent-dim:#2a3560; --accent-contrast:#0a1230; --shadow:none; }
+[data-theme-preview="ps3"] { --bg:#0a1230; --card:#13204f; --sidebar:#0a1230; --text:#eef2ff; --muted:#a7b6e2; --accent:#ffffff; --border:#2c3a6e; --danger:#ff8a96; --accent-dim:#2a3560; --accent-contrast:#0a1230; --shadow:none; }
 
 /* ---- poll results ----
    Moved out of polls.html's inline <style> block, which the page's

@@ -148,6 +148,14 @@ async def save_birthday_channel(request: Request, guild_id: int, channel_id: int
     return RedirectResponse(f"/guild/{guild_id}/birthdays?flash=saved", status_code=303)
 
 
+@app.post("/guild/{guild_id}/birthdays/self-register")
+async def save_birthday_self_register(request: Request, guild_id: int, enabled: str = Form("")):
+    if (r := await require_auth(request)):
+        return r
+    db.set_birthday_self_register(guild_id, enabled == "on")
+    return RedirectResponse(f"/guild/{guild_id}/birthdays?flash=saved", status_code=303)
+
+
 @app.post("/guild/{guild_id}/birthdays/delete")
 async def delete_birthday(request: Request, guild_id: int, user_id: int = Form(...)):
     if (r := await require_auth(request)):

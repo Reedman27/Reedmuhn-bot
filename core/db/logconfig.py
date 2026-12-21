@@ -154,6 +154,18 @@ class LoggingMixin:
         )
         self.conn.commit()
 
+    def set_birthday_self_register(self, guild_id: int, enabled: bool) -> None:
+        """Whether members may add or remove their own birthday (/birthday
+        set, /birthday remove and the sign-up buttons). Staff can always
+        manage birthdays from the dashboard."""
+        self.conn.execute(
+            """INSERT INTO guild_config (guild_id, birthday_self_register)
+               VALUES (?, ?)
+               ON CONFLICT(guild_id) DO UPDATE SET birthday_self_register = excluded.birthday_self_register""",
+            (guild_id, 1 if enabled else 0),
+        )
+        self.conn.commit()
+
     def set_birthday_channel(self, guild_id: int, channel_id: int) -> None:
         self.conn.execute(
             """INSERT INTO guild_config (guild_id, birthday_channel_id)

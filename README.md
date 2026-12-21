@@ -116,12 +116,14 @@ browser only. Every style shows the same pages with the same permissions.
 
 | Style | What it looks like |
 |---|---|
-| **Original** (default) | The standard Reedmuhn dashboard with a grouped sidebar. |
-| **Wii-inspired** | Pale channel-menu grid, one group of pages at a time (arrows or dots to switch), bottom bar with a live clock. |
-| **PS3-inspired** | Deep blue background with slow waves and an XMB-style category row; pick a category to list its pages. Also has a clock. Waves stop if your system asks for reduced motion. |
+| **Original** (default) | The standard Reedmuhn dashboard with a grouped sidebar. On a phone the sidebar folds away behind a Menu button. |
+| **Wii-inspired** | Channel-menu grid, one group of pages at a time (arrows or dots to switch), bottom bar with a live clock. |
+| **PS3-inspired** | Background with slow waves and an XMB-style category row; pick a category to list its pages (Settings is one of them). Also has a clock. Waves stop if your system asks for reduced motion. |
 
-All styles combine with **about 40 colour themes** (Catppuccin, Nord, Dracula,
-Gruvbox, Solarized, Tokyo Night, OLED and more) plus a custom theme editor.
+Every style uses the colour theme you pick in Dashboard Settings: **about 40
+themes** (Catppuccin, Nord, Dracula, Gruvbox, Solarized, Tokyo Night, OLED and
+more) plus a custom theme editor. For the consoles' own colours, pick the
+**Wii** (pale grey and blue) or **PS3** (deep blue) theme.
 The Wii and PS3 menus are built from the same permission-filtered navigation,
 so a style never shows a page you aren't allowed to open. Details:
 [docs/DASHBOARD_LAYOUTS.md](docs/DASHBOARD_LAYOUTS.md).
@@ -248,7 +250,7 @@ looks like.
 
 ## Project status
 
-Reedmuhn is actively developed and changes often. The test suite (about 1,000
+Reedmuhn is actively developed and changes often. The test suite (about 1,200
 tests) runs before every image is published, and the latest engineering audit
 is in [AUDIT.md](AUDIT.md). It hasn't been through formal production testing
 against every Discord edge case. Back up your `data/` folder before updating

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Raid Detection · ReedMuhn Bot{% endblock %}
+{% block title %}Raid Detection - {{ guild_name }}{% endblock %}
 {% block content %}
 <h1>🚨 Raid Detection</h1><p class="muted">Watches how fast members are joining and reacts once it crosses a threshold within a short window - the same kind of burst detector as Anti-Nuke, but keyed on joins instead of audit-log actions.</p>
 <section class="card"><form method="post" action="/guild/{{ guild_id }}/raid/save" class="stack-form">

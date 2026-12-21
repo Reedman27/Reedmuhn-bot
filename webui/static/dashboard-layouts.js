@@ -19,7 +19,8 @@
         community: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M17 11a2.5 2.5 0 1 0 0-5M17 14c2.5 0 4.5 2 4.5 5",
         fun: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z",
         tools: "M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M8 15v4",
-        integrations: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"
+        integrations: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+        settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
     };
 
     function icon(groupId, className) {
@@ -47,10 +48,15 @@
 
     const linkText = (source) => {
         const text = source.querySelector(".nav-text");
-        return (text ? text.textContent : source.textContent).trim();
+        // Footer links have no .nav-text; drop their leading emoji.
+        return (text ? text.textContent : source.textContent).trim().replace(/^[^\p{L}\p{N}]+/u, "");
     };
+    // The PS3 menu also gets a Settings category (Dashboard Settings, where
+    // the theme is chosen, and the source code link), like the real XMB.
+    const footerLinks = Array.from(document.querySelectorAll(".sidebar-footer > a"));
+    const ps3Groups = footerLinks.length ? groups.concat([{ id: "settings", name: "Settings", links: footerLinks }]) : groups;
     const isCurrent = (source) => source.classList.contains("active");
-    const startGroup = () => groups.find((group) => group.links.some(isCurrent)) || groups[0];
+    const startGroup = (list = groups) => list.find((group) => group.links.some(isCurrent)) || list[0];
 
     function buildWiiMenu() {
         if (!wiiRoot || !groups.length) return;
@@ -99,9 +105,9 @@
     }
 
     function buildPs3Menu() {
-        if (!ps3Root || !ps3Options || !groups.length) return;
+        if (!ps3Root || !ps3Options || !ps3Groups.length) return;
         const bar = document.getElementById("ps3-category-bar");
-        let selected = startGroup();
+        let selected = startGroup(ps3Groups);
 
         function drawOptions() {
             ps3Options.replaceChildren();
@@ -110,12 +116,13 @@
                 link.className = "ps3-option";
                 link.href = source.getAttribute("href");
                 link.textContent = linkText(source);
+                if (source.target) { link.target = source.target; link.rel = source.rel; }
                 if (isCurrent(source)) link.setAttribute("aria-current", "page");
                 ps3Options.appendChild(link);
             });
         }
 
-        groups.forEach((group) => {
+        ps3Groups.forEach((group) => {
             const button = document.createElement("button");
             button.type = "button";
             button.className = "ps3-category";
@@ -158,8 +165,9 @@
         const hasMenu = groups.length > 0;
         if (wiiRoot) wiiRoot.hidden = !(next === "wii" && hasMenu);
         if (wiiBar) wiiBar.hidden = next !== "wii";
-        if (ps3Root) ps3Root.hidden = !(next === "ps3" && hasMenu);
-        if (ps3Options) ps3Options.hidden = !(next === "ps3" && hasMenu);
+        const hasPs3Menu = ps3Groups.length > 0;
+        if (ps3Root) ps3Root.hidden = !(next === "ps3" && hasPs3Menu);
+        if (ps3Options) ps3Options.hidden = !(next === "ps3" && hasPs3Menu);
         if (persist) {
             try { localStorage.setItem("reedmuhn-dashboard-layout", next); } catch (error) { /* Keep this page's selection. */ }
         }

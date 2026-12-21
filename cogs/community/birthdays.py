@@ -29,10 +29,102 @@ MONTH_CHOICES = [
 
 from core.utils import manager_or_permission
 
+SELF_REGISTER_OFF = "Members can't add their own birthday in this server. Ask a moderator."
+MONTH_LOOKUP = {name.lower(): number for number, name in enumerate(calendar.month_name) if name}
+MONTH_LOOKUP.update({name.lower(): number for number, name in enumerate(calendar.month_abbr) if name})
+
+
+def parse_month(text: str) -> int | None:
+    """'3', '03', 'March' or 'mar' -> 3. None if it isn't a month."""
+    text = text.strip().lower().rstrip(".")
+    if text.isdigit():
+        number = int(text)
+        return number if 1 <= number <= 12 else None
+    return MONTH_LOOKUP.get(text)
+
+
+def check_birthday(month: int, day: int) -> str | None:
+    """An error message, or None if month/day is a real date (Feb 29 allowed)."""
+    days_in_month = calendar.monthrange(2024, month)[1]  # 2024: leap year, allows Feb 29
+    if not 1 <= day <= days_in_month:
+        return f"{calendar.month_name[month]} only has {days_in_month} days."
+    return None
+
+
+class BirthdayModal(discord.ui.Modal, title="Add your birthday"):
+    month = discord.ui.TextInput(label="Month", placeholder="March or 3", max_length=9)
+    day = discord.ui.TextInput(label="Day", placeholder="14", max_length=2)
+
+    def __init__(self, cog: "Birthdays"):
+        super().__init__()
+        self.cog = cog
+
+    async def on_submit(self, interaction: discord.Interaction):
+        month = parse_month(str(self.month))
+        day_text = str(self.day).strip()
+        if month is None or not day_text.isdigit():
+            await interaction.response.send_message(
+                "That isn't a date I understand. Try a month like `March` or `3`, and a day like `14`.", ephemeral=True)
+            return
+        await self.cog.save_own_birthday(interaction, month, int(day_text))
+
+
+class BirthdayPanel(discord.ui.View):
+    """The sign-up message from /birthday panel. Persistent (custom_ids),
+    so the buttons keep working after a restart."""
+
+    def __init__(self, cog: "Birthdays"):
+        super().__init__(timeout=None)
+        self.cog = cog
+
+    @discord.ui.button(label="Add my birthday", emoji="🎂", style=discord.ButtonStyle.primary, custom_id="birthday:add")
+    async def add(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self.cog.self_register_allowed(interaction.guild):
+            await interaction.response.send_message(SELF_REGISTER_OFF, ephemeral=True)
+            return
+        await interaction.response.send_modal(BirthdayModal(self.cog))
+
+    @discord.ui.button(label="Remove mine", style=discord.ButtonStyle.secondary, custom_id="birthday:remove")
+    async def remove(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.cog.remove_own_birthday(interaction)
+
+
 class Birthdays(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.check_birthdays.start()
+
+    async def cog_load(self):
+        self.bot.add_view(BirthdayPanel(self))
+
+    def self_register_allowed(self, guild: discord.Guild | None) -> bool:
+        return guild is not None and self.bot.db.get_guild_config(guild.id)["birthday_self_register"]
+
+    async def save_own_birthday(self, interaction: discord.Interaction, month: int, day: int) -> None:
+        if interaction.guild is None:
+            await interaction.response.send_message("This only works in a server.", ephemeral=True)
+            return
+        if not self.self_register_allowed(interaction.guild):
+            await interaction.response.send_message(SELF_REGISTER_OFF, ephemeral=True)
+            return
+        error = check_birthday(month, day)
+        if error:
+            await interaction.response.send_message(error, ephemeral=True)
+            return
+        self.bot.db.set_birthday(interaction.guild.id, interaction.user.id, month, day)
+        await interaction.response.send_message(
+            f"Got it - your birthday is set to {calendar.month_name[month]} {day}.", ephemeral=True)
+
+    async def remove_own_birthday(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            await interaction.response.send_message("This only works in a server.", ephemeral=True)
+            return
+        if not self.self_register_allowed(interaction.guild):
+            await interaction.response.send_message(SELF_REGISTER_OFF, ephemeral=True)
+            return
+        removed = self.bot.db.remove_birthday(interaction.guild.id, interaction.user.id)
+        msg = "Removed your birthday." if removed else "You don't have a birthday saved."
+        await interaction.response.send_message(msg, ephemeral=True)
 
     def cog_unload(self):
         self.check_birthdays.cancel()
@@ -45,31 +137,11 @@ class Birthdays(commands.Cog):
     async def set_birthday(
         self, interaction: discord.Interaction, month: app_commands.Choice[int], day: int
     ):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-
-        days_in_month = calendar.monthrange(2024, month.value)[1]  # 2024: leap year, allows Feb 29
-        if not 1 <= day <= days_in_month:
-            await interaction.response.send_message(
-                f"{month.name} only has {days_in_month} days.", ephemeral=True
-            )
-            return
-
-        self.bot.db.set_birthday(interaction.guild.id, interaction.user.id, month.value, day)
-        await interaction.response.send_message(
-            f"Got it - your birthday is set to {month.name} {day}.", ephemeral=True
-        )
+        await self.save_own_birthday(interaction, month.value, day)
 
     @birthday.command(name="remove", description="Remove your saved birthday")
     async def remove_birthday(self, interaction: discord.Interaction):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-
-        removed = self.bot.db.remove_birthday(interaction.guild.id, interaction.user.id)
-        msg = "Removed your birthday." if removed else "You don't have a birthday saved."
-        await interaction.response.send_message(msg, ephemeral=True)
+        await self.remove_own_birthday(interaction)
 
     @birthday.command(name="view", description="View a birthday")
     @app_commands.describe(user="Whose birthday to check (defaults to you)")
@@ -133,6 +205,36 @@ class Birthdays(commands.Cog):
 
         self.bot.db.set_birthday_channel(interaction.guild.id, channel.id)
         await interaction.response.send_message(f"Birthday announcements will now post in {channel.mention}.")
+
+    @birthday.command(name="panel", description="Post a message with buttons members can use to add their birthday")
+    @app_commands.describe(channel="Where to post it (defaults to this channel)")
+    @manager_or_permission("manage_guild")
+    async def post_panel(self, interaction: discord.Interaction, channel: discord.TextChannel = None):
+        if interaction.guild is None:
+            await interaction.response.send_message("This only works in a server.", ephemeral=True)
+            return
+        if not self.self_register_allowed(interaction.guild):
+            await interaction.response.send_message(
+                "Members adding their own birthday is turned off for this server. "
+                "Turn it on in the dashboard (Birthdays page) first.", ephemeral=True)
+            return
+        target = channel or interaction.channel
+        if not isinstance(target, discord.TextChannel):
+            await interaction.response.send_message("Pick a text channel to post in.", ephemeral=True)
+            return
+        embed = discord.Embed(
+            title="🎂 Birthdays",
+            description="Add your birthday (just the month and day, no year) and the bot will "
+                        "wish you a happy birthday here on the day. You can remove it any time.",
+            color=discord.Color.pink(),
+        )
+        try:
+            await target.send(embed=embed, view=BirthdayPanel(self))
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                f"I can't post in {target.mention} (missing permission).", ephemeral=True)
+            return
+        await interaction.response.send_message(f"Posted the birthday sign-up in {target.mention}.", ephemeral=True)
 
     @tasks.loop(minutes=CHECK_INTERVAL_MINUTES)
     async def check_birthdays(self):

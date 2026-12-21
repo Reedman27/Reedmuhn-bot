@@ -61,7 +61,8 @@
         </aside>
 
         <header class="topnav-bar">
-            <div class="topnav-brand"><span class="brand-bot-emoji" aria-hidden="true">🤖</span><span class="layout-brand-mark" aria-hidden="true">R</span><span>Reedmuhn Bot</span></div>
+            <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-controls="app-sidebar" aria-expanded="false"><span aria-hidden="true">☰</span> Menu</button>
+            <div class="topnav-brand"><span class="brand-bot-emoji" aria-hidden="true">🤖</span><span class="layout-brand-mark" aria-hidden="true">R</span><span class="brand-name">Reedmuhn Bot</span></div>
             {% if guild_id %}<div class="server-name" title="{{ guild_name }}">{{ guild_name }}{% if request.state.guild_level|default('full') == 'staff' %} <span class="muted">· staff view</span>{% endif %}</div>{% endif %}
             <div class="dashboard-layout-picker">
                 <label for="dashboard-layout-select">Style</label>

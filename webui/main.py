@@ -252,6 +252,11 @@ async def security_headers_and_origin_check(request: Request, call_next):
         response.headers["content-length"] = str(len(secured_body))
         response.headers.setdefault("Cache-Control", "private, no-store")
 
+    if request.url.path.startswith("/static/"):
+        # Revalidate every time (a cheap 304 via the ETag). Without this,
+        # browsers guess how long to keep CSS/JS and can pair an old
+        # stylesheet with new page HTML for hours after an update.
+        response.headers.setdefault("Cache-Control", "no-cache")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "same-origin")

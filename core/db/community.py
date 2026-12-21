@@ -111,7 +111,8 @@ class CommunityMixin:
             """SELECT welcome_channel_id, welcome_message, autorole_id, birthday_channel_id, welcome_card_enabled, muted_role_id,
                       muted_deny_send_messages, muted_deny_reactions, muted_deny_threads,
                       muted_deny_connect, muted_deny_speak, muted_deny_stream, muted_deny_view_channel,
-                      sticky_roles_enabled, muted_strip_roles, goodbye_channel_id, goodbye_message
+                      sticky_roles_enabled, muted_strip_roles, goodbye_channel_id, goodbye_message,
+                      birthday_self_register
                FROM guild_config WHERE guild_id = ?""",
             (guild_id,),
         )
@@ -135,6 +136,7 @@ class CommunityMixin:
                 "muted_strip_roles": True,
                 "goodbye_channel_id": None,
                 "goodbye_message": None,
+                "birthday_self_register": True,
             }
         return {
             "welcome_channel_id": row[0],
@@ -154,6 +156,7 @@ class CommunityMixin:
             "muted_strip_roles": bool(row[14]),
             "goodbye_channel_id": row[15],
             "goodbye_message": row[16],
+            "birthday_self_register": bool(row[17]),
         }
 
     def set_muted_role(self, guild_id: int, role_id: int) -> None:

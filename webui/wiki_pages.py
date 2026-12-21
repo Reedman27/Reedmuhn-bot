@@ -603,6 +603,17 @@ TOPICS = [
                 "Description",
                 ["Members set month and day only; there is no year. Announcements go to the channel you choose."],
             ),
+            sec(
+                "Members adding their own birthday",
+                [
+                    "Members can add, change or remove their own birthday with /birthday set and /birthday remove. "
+                    "A moderator can also post a sign-up message with /birthday panel: it has an Add my birthday "
+                    "button (a short form asks for the month and day) and a Remove mine button.",
+                    "Don't want that? Turn off 'Let members add their own birthday' on the Birthdays page. Members "
+                    "then can't add, change or remove one themselves (the commands and buttons say so), and "
+                    "birthdays already saved stay until you remove them on that page.",
+                ],
+            ),
         ],
     ),
     topic(

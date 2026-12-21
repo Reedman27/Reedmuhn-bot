@@ -35,3 +35,29 @@
   });
 })();
 
+
+// Phones: the Menu button in the top bar shows and hides the page menu
+// (style.css keeps it folded away under 760px wide).
+(() => {
+  const button = document.getElementById('sidebar-toggle');
+  if (!button) return;
+  const setOpen = (open) => {
+    document.body.classList.toggle('sidebar-open', open);
+    button.setAttribute('aria-expanded', String(open));
+  };
+  button.addEventListener('click', () => {
+    const open = !document.body.classList.contains('sidebar-open');
+    setOpen(open);
+    // Show the current page, not always the top of the list.
+    // Scroll only the menu's own list, never the page behind it.
+    const nav = document.getElementById('sidebar-nav');
+    const active = open && nav && nav.querySelector('a.active');
+    if (active) {
+      const offset = active.getBoundingClientRect().top - nav.getBoundingClientRect().top;
+      nav.scrollTop += offset - nav.clientHeight / 2;
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('sidebar-open')) { setOpen(false); button.focus(); }
+  });
+})();

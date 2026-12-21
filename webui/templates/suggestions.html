@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Suggestions · ReedMuhn Bot{% endblock %}
+{% block title %}Suggestions - {{ guild_name }}{% endblock %}
 {% block content %}
 <h1>💡 Suggestions</h1>
 {% if request.state.guild_level|default('full') != 'staff' %}

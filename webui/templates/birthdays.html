@@ -3,6 +3,17 @@
 {% block content %}
 <h1>Birthdays</h1>
 <section class="card">
+    <h2>Members adding their own birthday</h2>
+    <form method="post" action="/guild/{{ guild_id }}/birthdays/self-register">
+        <label class="toggle-row">
+            <span><strong>Let members add their own birthday</strong><small>With <code>/birthday set</code> or the buttons on a sign-up message (post one with <code>/birthday panel</code>)</small></span>
+            <input type="checkbox" name="enabled" {% if cfg.birthday_self_register %}checked{% endif %} data-autosubmit="1">
+        </label>
+        <p class="hint">Off stops new sign-ups and changes. Birthdays already saved stay until you remove them below.</p>
+        <noscript><button type="submit">Save</button></noscript>
+    </form>
+</section>
+<section class="card">
     <h2>Announcement channel</h2>
     <form method="post" action="/guild/{{ guild_id }}/birthdays/channel">
         <label for="channel_id">Channel</label>
@@ -26,4 +37,5 @@
     </tbody></table>
     {% else %}<p class="muted">No birthdays are registered yet.</p>{% endif %}
 </section>
+<script src="/static/autosubmit.js"></script>
 {% endblock %}

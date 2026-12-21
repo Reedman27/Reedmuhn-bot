@@ -110,6 +110,10 @@
             { id: "high-contrast", label: "High Contrast" },
             { id: "obsidian", label: "Obsidian" },
         ] },
+        { group: "Consoles", items: [
+            { id: "wii", label: "Wii" },
+            { id: "ps3", label: "PS3" },
+        ] },
     ];
 
     // The 8 colors a custom theme editor lets someone pick directly.

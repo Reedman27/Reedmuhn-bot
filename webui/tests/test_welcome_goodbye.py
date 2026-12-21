@@ -42,3 +42,16 @@ def test_goodbye_save_validate_and_turn_off(authed_client, app_module):
     authed_client.post(f"/guild/{G}/goodbye/off", data={"_csrf_token": tok})
     cfg = app_module.db.get_guild_config(G)
     assert cfg["goodbye_channel_id"] is None and cfg["goodbye_message"] == "Bye {user(proper)}"
+
+
+def test_birthday_self_register_switch(authed_client, app_module):
+    import re
+    from conftest import TEST_GUILD_ID
+    page = authed_client.get(f"/guild/{TEST_GUILD_ID}/birthdays")
+    assert page.status_code == 200 and "Let members add their own birthday" in page.text
+    token = re.search(r'name="_csrf_token" value="([A-Za-z0-9_-]+)"', page.text).group(1)
+    resp = authed_client.post(f"/guild/{TEST_GUILD_ID}/birthdays/self-register", data={"_csrf_token": token})
+    assert resp.status_code == 303
+    assert app_module.db.get_guild_config(TEST_GUILD_ID)["birthday_self_register"] is False
+    authed_client.post(f"/guild/{TEST_GUILD_ID}/birthdays/self-register", data={"enabled": "on", "_csrf_token": token})
+    assert app_module.db.get_guild_config(TEST_GUILD_ID)["birthday_self_register"] is True

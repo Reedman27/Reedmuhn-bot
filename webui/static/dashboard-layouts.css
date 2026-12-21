@@ -16,29 +16,22 @@
    Wii: pale grey menu, white channel cells, blue pointer highlight, and the
    bottom bar with a real clock. Rounded system type, no gradients on tiles.
    ========================================================================= */
+/* Colours come from the chosen theme (Dashboard Settings > Theme), like the
+   original style. Pick the "Wii" theme for the console's own pale grey/blue. */
 html[data-dashboard-layout="wii"] {
-    color-scheme: light;
-    --bg: #e9ecee;
-    --card: #ffffff;
-    --sidebar: #ffffff;
-    --text: #3c4650;
-    --muted: #626c76; /* 4.5:1 on the grey background (was #6d7882, 3.8:1) */
-    --accent: #1f9bd6;
-    --accent-dim: #dbeaf3;
-    --accent-contrast: #ffffff;
-    --danger: #c9473d;
-    --border: #cdd3d8;
-    --shadow: none;
-    --wii-blue: #2ea8e2;
+    --wii-blue: var(--accent);
+    --wii-glow: color-mix(in srgb, var(--accent) 38%, transparent);
+    --wii-lip: color-mix(in srgb, var(--border) 45%, transparent);
 }
 html[data-dashboard-layout="wii"] body.app {
-    background: radial-gradient(ellipse 90% 60% at 50% 0%, #f8f9fa, #e9ecee 70%);
+    background: radial-gradient(ellipse 90% 60% at 50% 0%, color-mix(in srgb, var(--card) 55%, var(--bg)), var(--bg) 70%);
     color: var(--text);
     font-family: ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "Nunito", "Segoe UI", system-ui, sans-serif;
 }
 html[data-dashboard-layout="wii"] .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "nav" "main"; }
 html[data-dashboard-layout="wii"] .sidebar { display: none; }
-html[data-dashboard-layout="wii"] .topnav-bar, html[data-dashboard-layout="ps3"] .topnav-bar { align-items: center; }
+html[data-dashboard-layout="wii"] .topnav-bar, html[data-dashboard-layout="ps3"] .topnav-bar { align-items: center; position: static; }
+html[data-dashboard-layout="wii"] .sidebar-toggle, html[data-dashboard-layout="ps3"] .sidebar-toggle { display: none !important; }
 html[data-dashboard-layout="wii"] .topnav-bar { background: transparent; border-bottom: 0; padding: .7rem 1.4rem; }
 html[data-dashboard-layout="wii"] .topnav-brand { color: var(--text); font-weight: 700; }
 html[data-dashboard-layout="wii"] .brand-bot-emoji { display: none; }
@@ -53,12 +46,12 @@ html[data-dashboard-layout="wii"] main > h1 { font-size: 1.7rem; font-weight: 70
 html[data-dashboard-layout="wii"] .card,
 html[data-dashboard-layout="wii"] .stat-card,
 html[data-dashboard-layout="wii"] .analytics-card {
-    background: #fff; border: 1px solid var(--border); border-radius: 10px; box-shadow: none;
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: none;
 }
 html[data-dashboard-layout="wii"] .button, html[data-dashboard-layout="wii"] button { border-radius: 999px; }
-html[data-dashboard-layout="wii"] .button, html[data-dashboard-layout="wii"] button:not(.wii-arrow):not(.wii-dot) { background: var(--wii-blue); color: #fff; }
-html[data-dashboard-layout="wii"] button.secondary, html[data-dashboard-layout="wii"] button.link-btn { background: #fff; color: var(--text); border: 1px solid var(--border); }
-html[data-dashboard-layout="wii"] button.danger { background: var(--danger); color: #fff; }
+html[data-dashboard-layout="wii"] .button, html[data-dashboard-layout="wii"] button:not(.wii-arrow):not(.wii-dot) { background: var(--wii-blue); color: var(--accent-contrast); }
+html[data-dashboard-layout="wii"] button.secondary, html[data-dashboard-layout="wii"] button.link-btn { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+html[data-dashboard-layout="wii"] button.danger { background: var(--danger); color: var(--accent-contrast); }
 
 html[data-dashboard-layout="wii"] .wii-navigation { display: block; }
 .wii-stage { display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; align-items: center; gap: 10px; }
@@ -67,32 +60,32 @@ html[data-dashboard-layout="wii"] .wii-navigation { display: block; }
 .wii-channel {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .55rem;
     aspect-ratio: 16 / 10; padding: .6rem;
-    background: #fff; border: 1px solid #c5ccd2; border-radius: 12px;
-    color: #46515b; text-align: center; text-decoration: none;
-    box-shadow: inset 0 -3px 0 #eef1f3;
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    color: var(--text); text-align: center; text-decoration: none;
+    box-shadow: inset 0 -3px 0 var(--wii-lip);
 }
-.wii-channel-mark { color: var(--tone, #2ea8e2); font-size: 2.3rem; font-weight: 800; line-height: 1; }
+.wii-channel-mark { color: var(--tone, var(--accent)); font-size: 2.3rem; font-weight: 800; line-height: 1; }
 .wii-channel-label { font-size: .95rem; font-weight: 700; line-height: 1.2; }
-.wii-channel[data-group="insights"] { --tone: #dd8a2d; }
-.wii-channel[data-group="moderation"] { --tone: #c4503f; }
-.wii-channel[data-group="community"] { --tone: #38a56b; }
-.wii-channel[data-group="fun"] { --tone: #8a6fcf; }
-.wii-channel[data-group="tools"] { --tone: #61798a; }
-.wii-channel[data-group="integrations"] { --tone: #cf9f1c; }
+.wii-channel[data-group="insights"] { --tone: color-mix(in srgb, #dd8a2d 75%, var(--text)); }
+.wii-channel[data-group="moderation"] { --tone: color-mix(in srgb, #c4503f 75%, var(--text)); }
+.wii-channel[data-group="community"] { --tone: color-mix(in srgb, #38a56b 75%, var(--text)); }
+.wii-channel[data-group="fun"] { --tone: color-mix(in srgb, #8a6fcf 75%, var(--text)); }
+.wii-channel[data-group="tools"] { --tone: color-mix(in srgb, #61798a 75%, var(--text)); }
+.wii-channel[data-group="integrations"] { --tone: color-mix(in srgb, #cf9f1c 75%, var(--text)); }
 .wii-channel:hover, .wii-channel:focus-visible {
     border-color: var(--wii-blue); outline: 0;
-    box-shadow: 0 0 0 3px rgba(46, 168, 226, .38), inset 0 -3px 0 #eef1f3;
+    box-shadow: 0 0 0 3px var(--wii-glow), inset 0 -3px 0 var(--wii-lip);
 }
 .wii-channel[aria-current="page"] { border: 2px solid var(--wii-blue); }
 .wii-arrow {
     display: grid; place-items: center; width: 48px; height: 48px; padding: 0;
-    background: #fff; border: 1px solid #c5ccd2; border-radius: 50%; color: var(--wii-blue); cursor: pointer;
-    box-shadow: inset 0 -3px 0 #eef1f3;
+    background: var(--card); border: 1px solid var(--border); border-radius: 50%; color: var(--wii-blue); cursor: pointer;
+    box-shadow: inset 0 -3px 0 var(--wii-lip);
 }
 .wii-arrow svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.wii-arrow:hover, .wii-arrow:focus-visible { border-color: var(--wii-blue); outline: 0; box-shadow: 0 0 0 3px rgba(46, 168, 226, .38); }
+.wii-arrow:hover, .wii-arrow:focus-visible { border-color: var(--wii-blue); outline: 0; box-shadow: 0 0 0 3px var(--wii-glow); }
 .wii-dots { display: flex; justify-content: center; gap: 9px; margin-top: 1rem; }
-.wii-dot { width: 10px; height: 10px; padding: 0; border: 1px solid #aab2b9; border-radius: 50%; background: #fff; cursor: pointer; }
+.wii-dot { width: 10px; height: 10px; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: var(--card); cursor: pointer; }
 .wii-dot[aria-current="true"] { background: var(--wii-blue); border-color: var(--wii-blue); }
 .wii-dot:focus-visible { outline: 2px solid var(--wii-blue); outline-offset: 2px; }
 
@@ -100,39 +93,32 @@ html[data-dashboard-layout="wii"] .wii-bar {
     position: fixed; right: 0; bottom: 0; left: 0; z-index: 50;
     display: flex; align-items: center; justify-content: space-between; gap: 1rem;
     padding: .55rem clamp(12px, 4vw, 40px);
-    background: #f6f7f8; border-top: 1px solid #cdd3d8;
-    box-shadow: 0 -6px 14px rgba(120, 130, 140, .12);
+    background: var(--sidebar); border-top: 1px solid var(--border);
+    box-shadow: 0 -6px 14px color-mix(in srgb, var(--text) 10%, transparent);
 }
 .wii-bar-button {
     display: grid; place-items: center; min-width: 84px; height: 44px; padding: 0 1.1rem;
-    background: #fff; border: 2px solid #bfd9e8; border-radius: 999px;
-    color: #3c4650; font-weight: 700; text-decoration: none;
+    background: var(--card); border: 2px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius: 999px;
+    color: var(--text); font-weight: 700; text-decoration: none;
 }
 .wii-bar-button:hover, .wii-bar-button:focus-visible { border-color: var(--wii-blue); outline: 0; }
-.wii-bar-time { display: flex; flex-direction: column; align-items: center; line-height: 1.15; color: #3c4650; }
+.wii-bar-time { display: flex; flex-direction: column; align-items: center; line-height: 1.15; color: var(--text); }
 .wii-bar-time time { font-size: 1.35rem; font-weight: 700; }
-.wii-bar-time span { color: #6d7882; font-size: .8rem; }
+.wii-bar-time span { color: var(--muted); font-size: .8rem; }
 
 /* =========================================================================
    PS3: the XMB. Deep blue field with slow silk waves, a thin horizontal
    category row, and a plain text list. No boxes around navigation.
    ========================================================================= */
+/* Colours come from the chosen theme. The field is the theme background
+   fading into its accent; pick the "PS3" theme for the console's deep blue. */
 html[data-dashboard-layout="ps3"] {
-    color-scheme: dark;
-    --bg: #0a1230;
-    --card: rgba(9, 18, 52, .66);
-    --sidebar: #0a1230;
-    --text: #eef2ff;
-    --muted: #9fb0de;
-    --accent: #ffffff;
-    --accent-dim: rgba(255, 255, 255, .14);
-    --accent-contrast: #0a1230;
-    --danger: #ff8a96;
-    --border: rgba(190, 205, 255, .2);
-    --shadow: none;
+    --ps3-glass: color-mix(in srgb, var(--card) 70%, transparent);
+    --ps3-ink: var(--text);
+    --ps3-dim: color-mix(in srgb, var(--muted) 55%, var(--text));
 }
 html[data-dashboard-layout="ps3"] body.app {
-    background: linear-gradient(180deg, #060b22 0%, #0d1d57 46%, #2145a8 100%) fixed;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 82%, #000) 0%, var(--bg) 46%, color-mix(in srgb, var(--accent) 22%, var(--bg)) 100%) fixed;
     color: var(--text);
     font-family: "Helvetica Neue", "Segoe UI", "Myriad Pro", system-ui, sans-serif;
     font-weight: 300;
@@ -152,43 +138,43 @@ html[data-dashboard-layout="ps3"] body.app::after { height: 44vh; background-ima
 html[data-dashboard-layout="ps3"] .shell { position: relative; z-index: 1; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "nav" "main"; }
 html[data-dashboard-layout="ps3"] .sidebar { display: none; }
 html[data-dashboard-layout="ps3"] .topnav-bar { background: transparent; border-bottom: 0; padding: .8rem 1.6rem; }
-html[data-dashboard-layout="ps3"] .topnav-brand { color: #fff; font-weight: 400; letter-spacing: .02em; }
+html[data-dashboard-layout="ps3"] .topnav-brand { color: var(--ps3-ink); font-weight: 400; letter-spacing: .02em; }
 html[data-dashboard-layout="ps3"] .brand-bot-emoji { display: none; }
-html[data-dashboard-layout="ps3"] .topnav-brand .layout-brand-mark { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 1px solid rgba(255,255,255,.7); border-radius: 50%; font-size: .75rem; }
+html[data-dashboard-layout="ps3"] .topnav-brand .layout-brand-mark { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 1px solid color-mix(in srgb, var(--ps3-ink) 70%, transparent); border-radius: 50%; font-size: .75rem; }
 html[data-dashboard-layout="ps3"] .server-name { color: var(--muted); }
 html[data-dashboard-layout="ps3"] .workspace { padding: 0 clamp(14px, 3.4vw, 48px) 48px; }
 
 html[data-dashboard-layout="ps3"] .ps3-navigation { position: relative; display: block; padding-top: .5rem; }
-.ps3-clock { position: absolute; top: .2rem; right: 0; color: #dfe7ff; font-size: .95rem; font-weight: 300; white-space: pre; }
+.ps3-clock { position: absolute; top: .2rem; right: 0; color: var(--ps3-ink); font-size: .95rem; font-weight: 300; white-space: pre; }
 .ps3-category-bar { display: flex; gap: clamp(.4rem, 2.4vw, 2.2rem); padding: 1.4rem 0 1rem; overflow-x: auto; scrollbar-width: none; }
 .ps3-category-bar::-webkit-scrollbar { display: none; }
 .ps3-category {
     display: flex; flex: 0 0 auto; flex-direction: column; align-items: center; gap: .5rem; min-width: 88px; padding: .4rem .5rem;
-    background: transparent; border: 0; border-radius: 4px; color: #aab9e6; cursor: pointer; font: inherit; font-size: .82rem; font-weight: 300;
+    background: transparent; border: 0; border-radius: 4px; color: var(--ps3-dim); cursor: pointer; font: inherit; font-size: .82rem; font-weight: 300;
     opacity: .72;
 }
 .ps3-category-icon { width: 42px; height: 42px; fill: none; stroke: currentColor; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
-.ps3-category[aria-pressed="true"] { color: #fff; opacity: 1; }
-.ps3-category[aria-pressed="true"] .ps3-category-icon { filter: drop-shadow(0 0 8px rgba(190, 210, 255, .85)); transform: scale(1.22); }
+.ps3-category[aria-pressed="true"] { color: var(--ps3-ink); opacity: 1; }
+.ps3-category[aria-pressed="true"] .ps3-category-icon { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 85%, transparent)); transform: scale(1.22); }
 .ps3-category:hover { opacity: 1; }
-.ps3-category:focus-visible { outline: 1px solid rgba(255,255,255,.8); outline-offset: 2px; }
+.ps3-category:focus-visible { outline: 1px solid var(--ps3-ink); outline-offset: 2px; }
 
 html[data-dashboard-layout="ps3"] .workspace-body { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 2.2rem; align-items: start; }
 html[data-dashboard-layout="ps3"] .ps3-options { display: flex; flex-direction: column; gap: .2rem; padding-top: .3rem; }
-.ps3-option { position: relative; padding: .42rem 0 .42rem 1.1rem; color: #b4c2ee; font-size: 1.02rem; font-weight: 300; text-decoration: none; transform-origin: left center; transition: transform .15s ease, color .15s ease; }
-.ps3-option:hover, .ps3-option:focus-visible { color: #fff; transform: scale(1.08); outline: 0; }
-.ps3-option[aria-current="page"] { color: #fff; font-weight: 400; }
-.ps3-option[aria-current="page"]::before { content: ""; position: absolute; top: 50%; left: 0; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px #fff; }
+.ps3-option { position: relative; padding: .42rem 0 .42rem 1.1rem; color: var(--ps3-dim); font-size: 1.02rem; font-weight: 300; text-decoration: none; transform-origin: left center; transition: transform .15s ease, color .15s ease; }
+.ps3-option:hover, .ps3-option:focus-visible { color: var(--ps3-ink); transform: scale(1.08); outline: 0; }
+.ps3-option[aria-current="page"] { color: var(--ps3-ink); font-weight: 400; }
+.ps3-option[aria-current="page"]::before { content: ""; position: absolute; top: 50%; left: 0; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 html[data-dashboard-layout="ps3"] .workspace-body > main { max-width: 1120px; padding: .2rem 0 1rem; margin: 0; }
 html[data-dashboard-layout="ps3"] main > h1 { font-size: 2rem; font-weight: 200; letter-spacing: .01em; }
 html[data-dashboard-layout="ps3"] h2 { font-weight: 300; }
 html[data-dashboard-layout="ps3"] .card,
 html[data-dashboard-layout="ps3"] .stat-card,
-html[data-dashboard-layout="ps3"] .analytics-card { background: var(--card); border: 1px solid var(--border); border-radius: 3px; box-shadow: none; }
+html[data-dashboard-layout="ps3"] .analytics-card { background: var(--ps3-glass); border: 1px solid var(--border); border-radius: 3px; box-shadow: none; }
 html[data-dashboard-layout="ps3"] .button,
-html[data-dashboard-layout="ps3"] button { background: rgba(255,255,255,.13); border: 1px solid rgba(255,255,255,.36); border-radius: 2px; color: #fff; font-weight: 400; }
-html[data-dashboard-layout="ps3"] .button:hover, html[data-dashboard-layout="ps3"] button:hover { background: rgba(255,255,255,.24); }
-html[data-dashboard-layout="ps3"] button.danger { background: rgba(255, 110, 125, .22); border-color: rgba(255, 138, 150, .6); }
+html[data-dashboard-layout="ps3"] button { background: color-mix(in srgb, var(--ps3-ink) 13%, transparent); border: 1px solid color-mix(in srgb, var(--ps3-ink) 36%, transparent); border-radius: 2px; color: var(--ps3-ink); font-weight: 400; }
+html[data-dashboard-layout="ps3"] .button:hover, html[data-dashboard-layout="ps3"] button:hover { background: color-mix(in srgb, var(--ps3-ink) 24%, transparent); }
+html[data-dashboard-layout="ps3"] button.danger { background: color-mix(in srgb, var(--danger) 22%, transparent); border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
 html[data-dashboard-layout="ps3"] .ps3-category,
 html[data-dashboard-layout="ps3"] .ps3-category:hover { background: transparent; border: 0; }
 

@@ -115,6 +115,8 @@ class SnapshotsMixin:
             self.clear_autorole(guild_id)
         if gc.get("birthday_channel_id"):
             self.set_birthday_channel(guild_id, gc["birthday_channel_id"])
+        if "birthday_self_register" in gc:
+            self.set_birthday_self_register(guild_id, bool(gc["birthday_self_register"]))
         if gc.get("muted_role_id"):
             self.set_muted_role(guild_id, gc["muted_role_id"])
         self.set_sticky_roles_enabled(guild_id, bool(gc.get("sticky_roles_enabled")))

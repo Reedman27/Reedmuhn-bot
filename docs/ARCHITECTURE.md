@@ -16,7 +16,7 @@ flowchart LR
 
     subgraph stack ["Reedmuhn containers (docker-compose.yml)"]
         webui["<b>webui</b> - mybot-webui<br/>FastAPI + Jinja2 dashboard<br/>port 8080, published as 8490"]
-        bot["<b>discord-bot</b> - mybot<br/>discord.py, 37 cogs,<br/>scheduler + queue workers"]
+        bot["<b>discord-bot</b> - mybot<br/>discord.py, 39 cogs,<br/>scheduler + queue workers"]
         redis[("<b>redis</b> - mybot-redis<br/>cooldowns, rate limits,<br/>webui:wake pub/sub")]
         lavalink["<b>lavalink</b> - mybot-lavalink<br/>Lavalink 4 / Java 21<br/>(optional, music profile)"]
         db[("./data/bot.db<br/>SQLite, WAL mode")]

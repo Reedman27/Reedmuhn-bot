@@ -229,6 +229,9 @@ class SchemaMixin:
             self.conn.execute("ALTER TABLE guild_config ADD COLUMN tempnick_mode TEXT NOT NULL DEFAULT 'everyone'")
         if "welcome_card_enabled" not in cols:
             self.conn.execute("ALTER TABLE guild_config ADD COLUMN welcome_card_enabled INTEGER NOT NULL DEFAULT 0")
+        if "birthday_self_register" not in cols:
+            # On by default: members could always use /birthday set.
+            self.conn.execute("ALTER TABLE guild_config ADD COLUMN birthday_self_register INTEGER NOT NULL DEFAULT 1")
         if "goodbye_channel_id" not in cols:
             self.conn.execute("ALTER TABLE guild_config ADD COLUMN goodbye_channel_id INTEGER")
         if "goodbye_message" not in cols:
