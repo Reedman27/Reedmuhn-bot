@@ -172,7 +172,7 @@ Images are published to Docker Hub as
 |---|---|---|
 | `bot` | The Discord bot | GitHub Actions on every push to `main`, after the test suite passes |
 | `webui` | The web dashboard | Same workflow as `bot` |
-| `lavalink` | Lavalink 4 audio server with Reedmuhn's config (music only) | Pushes to the `lavalink` branch |
+| `lavalink` | Lavalink 4 audio server with Reedmuhn's config (music only) | Changes under `lavalink/` on `main` (or the `lavalink` branch) |
 
 There is no `latest` tag. Images are `linux/amd64`. On ARM (e.g. a Raspberry
 Pi), build locally with `docker compose build` / `podman-compose build`.

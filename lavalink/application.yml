@@ -70,14 +70,18 @@ plugins:
       # account (use a burner, not your main one - see the plugin's own
       # warning at the link above), and enter the code.
       #
-      # Once that succeeds, the SAME container logs will print a
-      # refreshToken. Copy it into the refreshToken line below, commit,
-      # and redeploy - that skips the device-code flow on every future
-      # restart. Until refreshToken is set here, every container restart
-      # will demand the flow be redone by hand, which is not something you
-      # want to rely on for an always-on bot.
+      # Once that succeeds, the SAME container logs print a refreshToken.
+      # NEVER paste it into this file: the repository is public and the
+      # token is as good as the account's password. Pass it to the
+      # container as the environment variable
+      # PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN instead (Spring Boot maps it to
+      # plugins.youtube.oauth.refreshToken). With Podman, store it as a
+      # secret and add to the Lavalink unit:
+      #   Secret=reedmuhn_youtube_refresh_token,type=env,target=PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN
+      # With Compose, set YOUTUBE_REFRESH_TOKEN in .env and uncomment the
+      # matching line in docker-compose.yml. A saved token skips the
+      # device-code flow on every later restart (see docs/MUSIC.md).
       enabled: true
-      # refreshToken: "paste the refresh token from the lavalink container logs here once you have it"
 
 metrics:
   prometheus:

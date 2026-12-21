@@ -64,23 +64,28 @@ order of effort:
    [client table](https://github.com/lavalink-devs/youtube-source#available-clients)
    for the current recommended set and update `plugins.youtube.clients` in
    `lavalink/application.yml`.
-2. **Enable OAuth** - the most reliable fix once client-list updates stop
-   helping. Under `plugins.youtube` in `lavalink/application.yml`:
-   ```yaml
-   oauth:
-     enabled: true
-     # refreshToken: ""   # add this once you have one - see below
-   ```
-   Redeploy, then watch `podman logs -f mybot-lavalink` for a Google
-   device-login URL and a short code (the shipped config already sets
-   `logging.level.dev.lavalink.youtube.http.YoutubeOauth2Handler: INFO`).
-   Open that URL, sign in with a **burner YouTube account, not your main
-   one** - the plugin's docs warn it can get an account rate-limited or
-   banned - and enter the code. The same log stream then prints a
-   `refreshToken`; paste it into the `refreshToken:` line and redeploy once
-   more. Without a saved `refreshToken`, every container restart needs the
-   device flow again. Treat the refresh token like a password and don't
-   commit it to a public repository.
+2. **YouTube sign-in (OAuth)** - the most reliable fix once client-list
+   updates stop helping. The shipped `lavalink/application.yml` already has
+   `plugins.youtube.oauth.enabled: true` and the `TV` client, which is the
+   one that uses the sign-in.
+   1. Start (or restart) Lavalink and watch its log:
+      `podman logs -f mybot-lavalink`. It prints a Google device-login
+      address and a short code.
+   2. On any device (a phone is fine), open that address, sign in with a
+      **burner Google account, not your main one** (the plugin warns the
+      account can be rate-limited or banned), and enter the code.
+   3. The same log then prints a `refreshToken`. Store it as a secret, never
+      in `application.yml` (this repository is public):
+      ```bash
+      podman secret create reedmuhn_youtube_refresh_token -   # paste the token, then Ctrl-D
+      ```
+      Add `Secret=reedmuhn_youtube_refresh_token,type=env,target=PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN`
+      to the Lavalink unit (`~/.config/containers/systemd/mybot-lavalink.container`),
+      then `systemctl --user daemon-reload && systemctl --user restart mybot-lavalink`.
+      With Compose, put `YOUTUBE_REFRESH_TOKEN=...` in `.env` and uncomment
+      the matching line in `docker-compose.yml`.
+
+   Without a saved token, every restart asks for the device sign-in again.
 3. **poToken** is a lighter, no-login alternative that only helps the
    `WEB`/`WEBEMBEDDED` clients and needs periodic regeneration - see the
    plugin's [poToken docs](https://github.com/lavalink-devs/youtube-source#using-a-potoken).
@@ -92,9 +97,9 @@ repository as the bot and dashboard images:
 `docker.io/reedman27/reedmuhn-bot:lavalink` (Lavalink 4 on Java 21, with
 Reedmuhn's `application.yml` baked in).
 
-`.github/workflows/lavalink-publish.yml` publishes it from the dedicated
-`lavalink` branch; the normal `main` workflow publishes only `bot` and
-`webui`.
+`.github/workflows/lavalink-publish.yml` publishes it whenever anything
+under `lavalink/` changes on `main` (or on the `lavalink` branch, or when run
+by hand). The main workflow publishes `bot` and `webui`.
 
 Because `lavalink/application.yml` is baked into the image, there is no host
 config file to hot-edit. Two ways to change it:
@@ -107,8 +112,8 @@ config file to hot-edit. Two ways to change it:
   ```
   This only replaces your local image. Don't run `compose pull` afterwards,
   or the published image replaces your local one.
-- **Publish (maintainer).** Push the change to the `lavalink` branch to
-  rebuild only the `:lavalink` tag. Everyone pulling that tag gets the change
+- **Publish (maintainer).** Push the change to `main` (or the `lavalink`
+  branch) to rebuild the `:lavalink` tag. Everyone pulling that tag gets the change
   on their next update.
 
 ## Redis and music

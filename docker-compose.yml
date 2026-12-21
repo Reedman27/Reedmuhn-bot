@@ -84,6 +84,10 @@ services:
       # Lavalink itself is a Java process - give it real headroom (default
       # is 25% of container memory / 1GB, whichever is lower).
       - _JAVA_OPTIONS=-Xmx1G
+      # YouTube sign-in token (docs/MUSIC.md). Uncomment once
+      # YOUTUBE_REFRESH_TOKEN is set in .env. Left commented because an
+      # empty value would be read as an (invalid) token.
+      # - PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN=${YOUTUBE_REFRESH_TOKEN}
     volumes:
       # Persists downloaded plugin jars (youtube-source etc.) between
       # restarts so they aren't re-fetched from Maven every boot.

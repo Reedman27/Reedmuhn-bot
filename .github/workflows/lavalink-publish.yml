@@ -1,17 +1,22 @@
 name: Build and Push ReedMuhn Lavalink
 
 # Publishes the Lavalink image on its own, separate from the bot/webui
-# workflow: any push to the `lavalink` branch rebuilds and republishes
-# reedmuhn-bot:lavalink to Docker Hub, as a tag in the same reedmuhn-bot
-# repository as :bot/:webui (not a separate repo). Push to that branch
-# (it doesn't need to be merged into main for this to run) whenever you
-# change anything under lavalink/ - the Dockerfile, application.yml, or
-# plugin versions.
+# workflow: a push to `main` or the `lavalink` branch that changes anything
+# under lavalink/ (the Dockerfile, application.yml, plugin versions)
+# rebuilds and republishes reedmuhn-bot:lavalink to Docker Hub, as a tag in
+# the same reedmuhn-bot repository as :bot/:webui.
 
 on:
   push:
     branches:
+      - main
       - lavalink
+    # Only when the Lavalink image's own files change. Building from main too
+    # keeps the published :lavalink image in step with application.yml (it
+    # once fell three months behind because only the lavalink branch built it).
+    paths:
+      - 'lavalink/**'
+      - '.github/workflows/lavalink-publish.yml'
   workflow_dispatch:
 
 permissions:
