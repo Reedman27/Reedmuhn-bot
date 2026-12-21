@@ -54,9 +54,10 @@ How the hosted dashboard works:
   messages or act as you. Changes you make are carried out by the bot.
 - **The bot has to be in your server** (step 1). The dashboard only
   manages servers the Reedmuhn bot has joined.
-- **Music is not configured on the hosted instance.** The `/music` commands
-  exist but won't play anything there. Everything else works. To use music,
-  host your own copy and enable it (see [docs/MUSIC.md](docs/MUSIC.md)).
+- **Music is working on the hosted instance** (as of December 2026). Join a
+  voice channel and use `/music play`. YouTube changes often, so playback can
+  break for a while until the YouTube plugin catches up; see
+  [docs/MUSIC.md](docs/MUSIC.md) for how it's set up and how to host your own.
 
 Full details on sign-in, sessions, logout and what is stored:
 **[docs/AUTHENTICATION.md](docs/AUTHENTICATION.md)**.
@@ -88,7 +89,7 @@ normal Discord slash commands and doesn't need the dashboard at all.
 - Custom commands, reminders, fun commands
 
 **Music** (optional)
-- `/music` with queues, saved playlists, lyrics, audio effects, DJ role and 24/7 mode, powered by Lavalink. See [docs/MUSIC.md](docs/MUSIC.md). Music is **not configured on the hosted instance**; self-host to use it.
+- `/music` with queues, saved playlists, lyrics, audio effects, DJ role and 24/7 mode, powered by Lavalink. See [docs/MUSIC.md](docs/MUSIC.md). Music is **working on the hosted instance** (December 2026).
 
 **AI** (optional)
 - Connect any OpenAI-compatible provider per server from the dashboard.
