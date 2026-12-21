@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased - purge after a message (2026-12-21)
+
+- `/moderation purge` has a new `after` option: paste a message link or ID
+  and everything newer than it is deleted (up to 1000; the message itself
+  stays). `amount` is now optional when `after` is given.
+- The `user` filter accepts people who already left or were banned.
+- Works in threads and voice/stage channel chats, not just text channels.
+- One shared implementation (core/purge.py) for the slash command and the
+  dashboard queue. A member filter now looks through at most 5000 messages
+  instead of the whole channel, and a Discord outage part way through stops
+  the purge and reports how many were deleted instead of failing silently.
+
 ## Unreleased - safety, reliability and usability pass (2026-12-21)
 
 Details and reasoning: the 2026-12-21 audit and implementation notes.

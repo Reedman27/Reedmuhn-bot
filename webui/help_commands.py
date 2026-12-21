@@ -169,7 +169,7 @@ COMMANDS = {'birthday': [('birthday set', 'Set your birthday (no year - just mon
               'Backfill a log channel with existing history for one category',
               'Manage Server (or Administrator, or a Bot Manager role)')],
  'moderation': [('moderation purge',
-                 'Delete recent messages, optionally only from one user',
+                 'Delete recent messages, or everything after a message',
                  'Manage Messages (or Administrator, or a Bot Manager role)'),
                 ('moderation tempban',
                  'Temporarily ban a user',

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import json
+from typing import Optional
 import logging
 import time
 
@@ -8,6 +9,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from core import scheduler
+from core.purge import MAX_PURGE, parse_message_reference, purge_messages
 from core.utils import format_duration, parse_duration, tempnick_self_allowed, can_moderate, removable_roles_for_strip, restore_stripped_roles
 
 
@@ -18,6 +20,8 @@ logger = logging.getLogger("moderation")
 # Replies echo the moderator's reason publicly. Mention the member, but never
 # let text in a reason ping @everyone or a role through the bot.
 REPLY_MENTIONS = discord.AllowedMentions(everyone=False, roles=False, users=True)
+# Channel types that have a message history the bot can purge.
+PURGEABLE_CHANNELS = (discord.TextChannel, discord.Thread, discord.VoiceChannel, discord.StageChannel)
 
 class Moderation(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -33,124 +37,93 @@ class Moderation(commands.Cog):
     # command cap.
     moderation = app_commands.Group(name="moderation", description="Moderation: warn, mute, timeout, kick, ban and more")
 
-    @moderation.command(name="purge", description="Delete recent messages, optionally only from one user")
+    @moderation.command(name="purge", description="Delete recent messages, or everything after a message")
     @app_commands.describe(
-        amount="Number of messages to delete (1-1000)",
-        user="Only delete messages sent by this member",
+        amount="How many to delete (1-1000). With after, the most to delete (default 1000)",
+        after="Delete everything newer than this message (paste its link or ID); the message itself stays",
+        user="Only delete this person's messages (works even if they've left: paste their ID)",
         reason="Reason for the cleanup",
     )
     @manager_or_permission("manage_messages")
     async def purge(
         self,
         interaction: discord.Interaction,
-        amount: app_commands.Range[int, 1, 1000],
-        user: discord.Member = None,
+        amount: Optional[app_commands.Range[int, 1, 1000]] = None,
+        after: Optional[str] = None,
+        # User, not Member: also works for someone who already left or was
+        # banned (paste their ID), the usual case after a spam raid.
+        user: discord.User = None,
         reason: str = "Manual message purge",
     ):
-        if interaction.guild is None or not isinstance(interaction.channel, discord.TextChannel):
+        channel = interaction.channel
+        if interaction.guild is None or not isinstance(channel, PURGEABLE_CHANNELS):
             await interaction.response.send_message(
-                "This command only works in a server text channel.", ephemeral=True
-            )
+                "This only works in a server text channel, thread or voice channel chat.", ephemeral=True)
+            return
+        if amount is None and after is None:
+            await interaction.response.send_message(
+                "Say how many messages to delete (`amount`), or which message to delete after (`after`).",
+                ephemeral=True)
+            return
+        me_perms = channel.permissions_for(interaction.guild.me)
+        if not (me_perms.manage_messages and me_perms.read_message_history):
+            await interaction.response.send_message(
+                f"I need **Manage Messages** and **Read Message History** in {channel.mention} to purge it.",
+                ephemeral=True)
             return
 
+        anchor_id = None
+        if after is not None:
+            anchor_id, error = parse_message_reference(after, channel.id)
+            if error:
+                await interaction.response.send_message(error, ephemeral=True)
+                return
+
+        # Looking the message up and deleting can take a while (older
+        # messages go one by one), so reply through a deferred, private response.
         await interaction.response.defer(ephemeral=True)
-
-        deleted = 0
-        before = None
-        scanned = 0
-        fourteen_days = 14 * 86400
-        author_counts: dict[int, int] = {}
-        author_names: dict[int, str] = {}
-
-        def _record(msg: discord.Message) -> None:
-            author_counts[msg.author.id] = author_counts.get(msg.author.id, 0) + 1
-            author_names[msg.author.id] = str(msg.author)
-
-        # When a user is supplied, `amount` means matching messages to delete,
-        # not messages to scan. This makes /purge behave like Carl's targeted
-        # purge rather than requiring moderators to guess how far back to scan.
-        while deleted < amount:
-            batch_size = min(100, max(100, amount - deleted))
-            kwargs = {"limit": batch_size}
-            if before is not None:
-                kwargs["before"] = before
-
-            messages = [m async for m in interaction.channel.history(**kwargs)]
-            if not messages:
-                break
-            scanned += len(messages)
-
-            targets = messages if user is None else [m for m in messages if m.author.id == user.id]
-
-            recent = [
-                m for m in targets[: amount - deleted]
-                if (discord.utils.utcnow() - m.created_at).total_seconds() < fourteen_days
-            ]
-            old = [m for m in targets[: amount - deleted] if m not in recent]
-
-            if recent:
-                try:
-                    await interaction.channel.delete_messages(recent)
-                except (discord.Forbidden, discord.HTTPException):
-                    for message in recent:
-                        try:
-                            await message.delete(reason=reason)
-                            deleted += 1
-                            _record(message)
-                        except (discord.NotFound, discord.Forbidden):
-                            pass
-                else:
-                    deleted += len(recent)
-                    for message in recent:
-                        _record(message)
-
-            for message in old:
-                if deleted >= amount:
-                    break
-                try:
-                    await message.delete(reason=reason)
-                    deleted += 1
-                    _record(message)
-                except (discord.NotFound, discord.Forbidden):
-                    pass
-
-            before = messages[-1]
-            if len(messages) < batch_size:
-                break
+        anchor = None
+        if anchor_id is not None:
+            try:
+                anchor = await channel.fetch_message(anchor_id)
+            except discord.NotFound:
+                await interaction.followup.send(
+                    "I couldn't find that message in this channel. Copy its link with right-click > Copy Message Link.",
+                    ephemeral=True)
+                return
+        limit = amount if amount is not None else MAX_PURGE
+        result = await purge_messages(channel, limit, user_id=user.id if user else None,
+                                      after=anchor.id if anchor else None, reason=reason)
 
         target_text = f" from {user.mention}" if user else ""
-
-        # Carl-style breakdown: who the deleted messages actually belonged
-        # to, not just a raw count. Sorted by volume, capped so a purge
-        # across a very chatty channel doesn't produce a wall of names.
-        breakdown_lines = []
-        if author_counts:
-            ranked = sorted(author_counts.items(), key=lambda pair: pair[1], reverse=True)
-            shown, remainder = ranked[:10], ranked[10:]
-            breakdown_lines = [f"• {author_names[uid]} — {count}" for uid, count in shown]
-            if remainder:
-                remainder_total = sum(count for _uid, count in remainder)
-                breakdown_lines.append(f"• …and {len(remainder)} more member{'s' if len(remainder) != 1 else ''} ({remainder_total} message{'s' if remainder_total != 1 else ''})")
-        breakdown_text = ("\n" + "\n".join(breakdown_lines)) if breakdown_lines else ""
-
-        await interaction.followup.send(
-            f"Deleted **{deleted}** message{'s' if deleted != 1 else ''}{target_text}.{breakdown_text}",
-            ephemeral=True,
-        )
+        where_text = f" after [that message]({anchor.jump_url})" if anchor else ""
+        notes = []
+        if result.failed:
+            notes.append(f"{result.failed} couldn't be deleted (missing permission).")
+        if result.interrupted:
+            notes.append(result.interrupted + " Run it again to delete the rest.")
+        if result.hit_scan_limit:
+            notes.append(f"Stopped after looking through {result.scanned:,} messages.")
+        breakdown_lines = result.breakdown_lines()
+        reply = f"Deleted **{result.deleted}** message{'s' if result.deleted != 1 else ''}{target_text}{where_text}."
+        if breakdown_lines:
+            reply += "\n" + "\n".join(breakdown_lines)
+        if notes:
+            reply += "\n" + " ".join(notes)
+        await interaction.followup.send(reply, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
         logging_cog = self.bot.get_cog("Logging")
-        if logging_cog is not None and deleted:
+        if logging_cog is not None and result.deleted:
             embed = discord.Embed(
-                description=f"**Purge** - deleted {deleted} message(s){target_text}",
+                description=f"**Purge** - deleted {result.deleted} message(s){target_text}{where_text}",
                 color=discord.Color.orange(),
                 timestamp=discord.utils.utcnow(),
             )
             embed.add_field(name="Moderator", value=interaction.user.mention)
-            embed.add_field(name="Channel", value=interaction.channel.mention)
-            embed.add_field(name="Reason", value=reason)
+            embed.add_field(name="Channel", value=channel.mention)
+            embed.add_field(name="Reason", value=reason[:1024])
             if breakdown_lines:
-                # Embed fields cap at 1024 chars - fall back to a shorter cut
-                # if the breakdown itself is unusually long.
+                # Embed fields cap at 1024 characters.
                 breakdown_value = "\n".join(breakdown_lines)
                 if len(breakdown_value) > 1024:
                     breakdown_value = breakdown_value[:1000] + "\n…"

@@ -158,6 +158,10 @@ TOPICS = [
                     "The slash commands cover warn, warnings, clearwarns, mute, unmute, kick, tempban, purge and "
                     "tempnick. The Moderation page can also queue kick, ban, tempban, unban, mute, unmute, timeout and "
                     "untimeout against a member.",
+                    "/moderation purge deletes the newest messages (amount), or with after: everything newer than "
+                    "one message. Paste the message's link (right-click > Copy Message Link) or its ID; that message "
+                    "itself is kept. Add user to only delete one member's messages. Messages older than 14 days are "
+                    "deleted one at a time, so a big purge of old messages can take a few minutes.",
                     "The dashboard is a separate process, so these are queued in the database and carried out by the "
                     "bot. Before acting, the bot checks the person who asked: they need the same Discord permission "
                     "as the slash command (or a Bot Manager role), and their highest role must be above the member's. "

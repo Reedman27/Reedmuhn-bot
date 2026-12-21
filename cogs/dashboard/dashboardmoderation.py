@@ -17,6 +17,7 @@ import discord
 from discord.ext import commands, tasks
 
 from core import scheduler
+from core.purge import purge_messages
 from core.requester import MOD_ACTION_PERMISSION, check_requester
 from core.utils import format_duration, restore_stripped_roles
 
@@ -119,65 +120,6 @@ class DashboardModeration(commands.Cog):
             return None, "The bot does not have Manage Messages in that channel."
         return channel, None
 
-    @staticmethod
-    async def _purge(channel: discord.TextChannel, amount: int, user_id: int | None, reason: str) -> tuple[int, dict[str, int]]:
-        deleted = 0
-        before = None
-        fourteen_days = 14 * 86400
-        author_counts: dict[int, int] = {}
-        author_names: dict[int, str] = {}
-
-        def _record(msg: discord.Message) -> None:
-            author_counts[msg.author.id] = author_counts.get(msg.author.id, 0) + 1
-            author_names[msg.author.id] = str(msg.author)
-
-        while deleted < amount:
-            batch_size = min(100, amount - deleted)
-            kwargs = {"limit": batch_size}
-            if before is not None:
-                kwargs["before"] = before
-            messages = [m async for m in channel.history(**kwargs)]
-            if not messages:
-                break
-            targets = messages if user_id is None else [m for m in messages if m.author.id == user_id]
-            targets = targets[: amount - deleted]
-            recent = [m for m in targets if (discord.utils.utcnow() - m.created_at).total_seconds() < fourteen_days]
-            old = [m for m in targets if m not in recent]
-            if recent:
-                try:
-                    # delete_messages() returns None, not the deleted list -
-                    # count from `recent` itself rather than its return value.
-                    await channel.delete_messages(recent)
-                except (discord.Forbidden, discord.HTTPException):
-                    for message in recent:
-                        try:
-                            await message.delete(reason=reason)
-                            deleted += 1
-                            _record(message)
-                        except (discord.NotFound, discord.Forbidden):
-                            pass
-                else:
-                    deleted += len(recent)
-                    for message in recent:
-                        _record(message)
-            for message in old:
-                if deleted >= amount:
-                    break
-                try:
-                    await message.delete(reason=reason)
-                    deleted += 1
-                    _record(message)
-                except (discord.NotFound, discord.Forbidden):
-                    pass
-            before = messages[-1]
-            if len(messages) < batch_size:
-                break
-        # Named by display name (not just ID) so the dashboard can render the
-        # breakdown without a separate member lookup - same info /purge's
-        # ephemeral reply shows.
-        breakdown = {author_names[uid]: count for uid, count in author_counts.items()}
-        return deleted, breakdown
-
     @tasks.loop(seconds=2)
     async def poll_purge_requests(self):
         try:
@@ -195,9 +137,13 @@ class DashboardModeration(commands.Cog):
                 if error:
                     self.bot.db.complete_purge_request(request_id, error)
                     continue
-                deleted, breakdown = await self._purge(channel, amount, user_id, reason)
-                self.bot.db.complete_purge_request(request_id, deleted_count=deleted, breakdown=breakdown)
-                logger.info("WebUI purge %s deleted %s messages in %s", request_id, deleted, channel_id)
+                result = await purge_messages(channel, amount, user_id=user_id, reason=reason)
+                # An interrupted purge is reported as failed, with the count of
+                # what was deleted before Discord's problem.
+                self.bot.db.complete_purge_request(
+                    request_id, result.interrupted, deleted_count=result.deleted,
+                    breakdown=result.breakdown_by_name())
+                logger.info("WebUI purge %s deleted %s messages in %s", request_id, result.deleted, channel_id)
             except Exception as exc:
                 logger.exception("WebUI purge %s failed", request_id)
                 self.bot.db.complete_purge_request(request_id, str(exc)[:500])
