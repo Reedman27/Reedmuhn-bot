@@ -43,7 +43,7 @@
     --card: #ffffff;
     --sidebar: #e6e9ef;
     --text: #4c4f69;
-    --muted: #6c6f85;
+    --muted: #696c83;
     --accent: #8839ef;
     --accent-dim: #dce0e8;
     --accent-contrast: #ffffff;
@@ -57,7 +57,7 @@
     --card: #414559;
     --sidebar: #292c3c;
     --text: #c6d0f5;
-    --muted: #a5adce;
+    --muted: #a9b2d3;
     --accent: #8caaee;
     --accent-dim: #51576d;
     --accent-contrast: #232634;
@@ -143,7 +143,7 @@
     --card: #ffffff;
     --sidebar: #f2eefc;
     --text: #4a4458;
-    --muted: #8b8398;
+    --muted: #776f84;
     --accent: #f0a6ca;
     --accent-dim: #eef1fb;
     --accent-contrast: #4a4458;
@@ -175,7 +175,7 @@
     --card: #ffffff;
     --sidebar: #e9e2cd;
     --text: #16324a;
-    --muted: #5d7488;
+    --muted: #597185;
     --accent: #b3841f;
     --accent-dim: #eef0e0;
     --accent-contrast: #ffffff;
@@ -203,7 +203,7 @@
     --card: #343746;
     --sidebar: #21222c;
     --text: #f8f8f2;
-    --muted: #6272a4;
+    --muted: #95a0bf;
     --accent: #bd93f9;
     --accent-dim: #44475a;
     --accent-contrast: #282a36;
@@ -217,7 +217,7 @@
     --card: #3c3836;
     --sidebar: #1d2021;
     --text: #ebdbb2;
-    --muted: #a89984;
+    --muted: #afa089;
     --accent: #fe8019;
     --accent-dim: #504945;
     --accent-contrast: #282828;
@@ -231,7 +231,7 @@
     --card: #f2e5bc;
     --sidebar: #ebdbb2;
     --text: #3c3836;
-    --muted: #7c6f64;
+    --muted: #70655c;
     --accent: #d65d0e;
     --accent-dim: #e3d5ab;
     --accent-contrast: #fbf1c7;
@@ -259,7 +259,7 @@
     --card: #eee8d5;
     --sidebar: #f5efdc;
     --text: #586e75;
-    --muted: #839496;
+    --muted: #5e6b6c;
     --accent: #268bd2;
     --accent-dim: #e4ddc4;
     --accent-contrast: #fdf6e3;
@@ -273,7 +273,7 @@
     --card: #24283b;
     --sidebar: #16161e;
     --text: #c0caf5;
-    --muted: #565f89;
+    --muted: #858eb9;
     --accent: #7aa2f7;
     --accent-dim: #292e42;
     --accent-contrast: #1a1b26;
@@ -287,7 +287,7 @@
     --card: #2c313c;
     --sidebar: #21252b;
     --text: #abb2bf;
-    --muted: #5c6370;
+    --muted: #9299a6;
     --accent: #61afef;
     --accent-dim: #3e4451;
     --accent-contrast: #282c34;
@@ -301,7 +301,7 @@
     --card: #34352d;
     --sidebar: #1e1f1a;
     --text: #f8f8f2;
-    --muted: #918f81;
+    --muted: #9e9d90;
     --accent: #a6e22e;
     --accent-dim: #3e3d32;
     --accent-contrast: #272822;
@@ -315,7 +315,7 @@
     --card: #343f44;
     --sidebar: #232a2e;
     --text: #d3c6aa;
-    --muted: #859289;
+    --muted: #a7a998;
     --accent: #a7c080;
     --accent-dim: #3d484d;
     --accent-contrast: #2d353b;
@@ -329,7 +329,7 @@
     --card: #f4f0d9;
     --sidebar: #efebd4;
     --text: #5c6a72;
-    --muted: #829181;
+    --muted: #616f74;
     --accent: #8da101;
     --accent-dim: #e6e2cc;
     --accent-contrast: #fdf6e3;
@@ -345,7 +345,7 @@
     --card: #ffffff;
     --sidebar: #e9f5f1;
     --text: #24352f;
-    --muted: #5f7d74;
+    --muted: #5b786f;
     --accent: #34c9a3;
     --accent-dim: #dff3ec;
     --accent-contrast: #0b2a22;
@@ -375,7 +375,7 @@
     --card: #ffffff;
     --sidebar: #e7f2f8;
     --text: #23343d;
-    --muted: #6a8494;
+    --muted: #5e7685;
     --accent: #2fa8d6;
     --accent-dim: #dcf0f8;
     --accent-contrast: #ffffff;
@@ -418,7 +418,7 @@
     --card: #0a1826;
     --sidebar: #030810;
     --text: #cfe6f2;
-    --muted: #5f7f92;
+    --muted: #658497;
     --accent: #1e88c7;
     --accent-dim: #0f2536;
     --accent-contrast: #ffffff;
@@ -434,7 +434,7 @@
     --card: #ffffff;
     --sidebar: #ffe9db;
     --text: #4a2e2a;
-    --muted: #9c6e60;
+    --muted: #93675a;
     --accent: #ff7847;
     --accent-dim: #ffe0cf;
     --accent-contrast: #2c1712;
@@ -463,7 +463,7 @@
     --card: #ffffff;
     --sidebar: #fde8ee;
     --text: #55232f;
-    --muted: #9c6b76;
+    --muted: #95646f;
     --accent: #c94f6d;
     --accent-dim: #f9dde3;
     --accent-contrast: #ffffff;
@@ -519,7 +519,7 @@
     --card: #140f09;
     --sidebar: #050301;
     --text: #ffb000;
-    --muted: #a06a00;
+    --muted: #a87000;
     --accent: #ffb000;
     --accent-dim: #332200;
     --accent-contrast: #0a0704;
@@ -1319,7 +1319,7 @@ select option {
 [data-theme-preview="lavender"] { --bg:#191525; --card:#241d35; --sidebar:#12101b; --text:#f2ecff; --muted:#b8abc9; --accent:#c4a7e7; --border:#3b3150; --danger:#eb6f92; }
 [data-theme="forest"] { --bg:#101813; --card:#18241b; --sidebar:#0b110d; --text:#e4f0e4; --muted:#9caf9d; --accent:#7dbb88; --border:#2e4633; --danger:#db7575; --accent-dim:#2e4633; --accent-contrast:#101813; --shadow:0 6px 16px rgba(0,0,0,.25); }
 [data-theme-preview="forest"] { --bg:#101813; --card:#18241b; --sidebar:#0b110d; --text:#e4f0e4; --muted:#9caf9d; --accent:#7dbb88; --border:#2e4633; --danger:#db7575; }
-[data-theme="paper"] { --bg:#f3efe6; --card:#fffdf8; --sidebar:#e6dfd1; --text:#28251f; --muted:#756f63; --accent:#8b6f47; --border:#d3c8b7; --danger:#b84f4f; --accent-dim:#d3c8b7; --accent-contrast:#fffdf8; --shadow:0 6px 16px rgba(40,37,31,.12); }
+[data-theme="paper"] { --bg:#f3efe6; --card:#fffdf8; --sidebar:#e6dfd1; --text:#28251f; --muted:#726c60; --accent:#8b6f47; --border:#d3c8b7; --danger:#b84f4f; --accent-dim:#d3c8b7; --accent-contrast:#fffdf8; --shadow:0 6px 16px rgba(40,37,31,.12); }
 [data-theme-preview="paper"] { --bg:#f3efe6; --card:#fffdf8; --sidebar:#e6dfd1; --text:#28251f; --muted:#756f63; --accent:#8b6f47; --border:#d3c8b7; --danger:#b84f4f; }
 
 /* ---- poll results ----
@@ -1356,3 +1356,34 @@ select option {
 .poll-voters { grid-column: 1 / -1; font-size: .85rem; color: var(--muted); margin: .1rem 0 .4rem; }
 .poll-voters summary { cursor: pointer; width: fit-content; }
 .poll-voters ul { margin: .4rem 0 0; padding-left: 1.25rem; columns: 2; }
+
+/* Dashboard request status (templates/_jobs.html, _last_request.html).
+   Uses only theme variables so every theme and the Wii/PS3 layouts keep
+   working; the status word is always written out, colour is just a hint. */
+.job-status { display: inline-block; padding: 0.1em 0.55em; border-radius: 999px; border: 1px solid var(--border); font-size: 0.85em; white-space: nowrap; }
+.job-status.job-completed { border-color: var(--accent); color: var(--accent); }
+.job-status.job-failed { border-color: var(--danger); color: var(--danger); }
+.job-status.job-partial { border-color: var(--danger); color: var(--text); border-style: dashed; }
+.job-status.job-queued, .job-status.job-retrying, .job-status.job-processing { color: var(--muted); }
+.job-table tr.highlight td { background: var(--accent-dim); }
+
+/* Reaction-role builder (templates/reactionroles.html) */
+.rr-builder { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
+@media (max-width: 800px) { .rr-builder { grid-template-columns: 1fr; } }
+.rr-row { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.5rem; margin-bottom: 0.4rem; }
+.rr-row[hidden] { display: none; }
+.rr-row .rr-emoji { text-align: center; font-size: 1.2em; }
+.rr-preview { position: sticky; top: 1rem; }
+.rr-embed { border-left: 4px solid var(--accent); padding: 0.5rem 0.75rem; background: var(--bg); border-radius: 4px; }
+.rr-embed ul { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.rr-embed li { padding: 0.15rem 0; }
+.rr-menu + .rr-menu { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 1rem; }
+
+/* Get-started checklist (templates/quickstart.html) */
+.checklist { list-style: none; padding: 0; }
+.checklist li { display: grid; grid-template-columns: 1.8rem 1fr; gap: 0 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+.checklist li .hint { grid-column: 2; }
+.checklist li.done a { color: var(--muted); }
+
+/* Welcome / goodbye preview (templates/welcome.html) */
+.greeting-preview { border-left: 4px solid var(--accent); padding: 0.25rem 0.75rem; margin: 0.5rem 0; background: var(--bg); border-radius: 4px; white-space: pre-wrap; }

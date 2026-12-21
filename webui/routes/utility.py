@@ -62,7 +62,7 @@ async def add_custom_command(request: Request, guild_id: int, trigger: str = For
     if not trigger or len(trigger) > 100 or len(response) > 2000:
         return RedirectResponse(f"/guild/{guild_id}/commands?error=invalid", status_code=303)
     db.add_custom_command(guild_id, trigger, response)
-    return RedirectResponse(f"/guild/{guild_id}/commands", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/commands?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/custom-commands/delete")
@@ -70,7 +70,7 @@ async def delete_custom_command(request: Request, guild_id: int, trigger: str = 
     if (r := await require_auth(request)):
         return r
     db.remove_custom_command(guild_id, trigger)
-    return RedirectResponse(f"/guild/{guild_id}/commands", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/commands?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/scheduled")
@@ -116,7 +116,7 @@ async def cancel_reminder(request: Request, guild_id: int, event_id: int = Form(
     if (r := await require_auth(request)):
         return r
     db.delete_scheduled_event(event_id, guild_id)
-    return RedirectResponse(f"/guild/{guild_id}/scheduled", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/scheduled?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/scheduled/revert-nick-now")
@@ -164,7 +164,7 @@ async def add_bot_manager_role(request: Request, guild_id: int, role_id: int = F
     if not validate_role(guild_id, role_id):
         return RedirectResponse(f"/guild/{guild_id}/permissions?error=role", status_code=303)
     db.add_bot_manager_role(guild_id, role_id)
-    return RedirectResponse(f"/guild/{guild_id}/permissions", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/permissions?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/permissions/bot-manager-roles/delete")
@@ -172,7 +172,7 @@ async def delete_bot_manager_role(request: Request, guild_id: int, role_id: int 
     if (r := await require_auth(request)):
         return r
     db.remove_bot_manager_role(guild_id, role_id)
-    return RedirectResponse(f"/guild/{guild_id}/permissions", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/permissions?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/permissions/tempnick-mode")
@@ -181,7 +181,7 @@ async def save_tempnick_mode(request: Request, guild_id: int, mode: str = Form(.
         return r
     if mode in ("everyone", "allowlist", "denylist"):
         db.set_tempnick_mode(guild_id, mode)
-    return RedirectResponse(f"/guild/{guild_id}/permissions", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/permissions?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/permissions/tempnick-roles/add")
@@ -191,7 +191,7 @@ async def add_tempnick_role(request: Request, guild_id: int, role_id: int = Form
     if not validate_role(guild_id, role_id):
         return RedirectResponse(f"/guild/{guild_id}/permissions?error=role", status_code=303)
     db.add_tempnick_role(guild_id, role_id)
-    return RedirectResponse(f"/guild/{guild_id}/permissions", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/permissions?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/permissions/tempnick-roles/delete")
@@ -199,7 +199,7 @@ async def delete_tempnick_role(request: Request, guild_id: int, role_id: int = F
     if (r := await require_auth(request)):
         return r
     db.remove_tempnick_role(guild_id, role_id)
-    return RedirectResponse(f"/guild/{guild_id}/permissions", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/permissions?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/ai")
@@ -316,7 +316,7 @@ async def save_voice_hub(request: Request, guild_id: int, channel_id: int = Form
     if not 0 <= user_limit <= 99:
         return RedirectResponse(f"/guild/{guild_id}/tempvoice?error=invalid", status_code=303)
     db.add_voice_hub(guild_id, channel_id, user_limit)
-    return RedirectResponse(f"/guild/{guild_id}/tempvoice", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/tempvoice?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/tempvoice/hub/limit")
@@ -361,7 +361,7 @@ async def remove_voice_hub_route(request: Request, guild_id: int, channel_id: in
     if (r := await require_auth(request)):
         return r
     db.remove_voice_hub(guild_id, channel_id)
-    return RedirectResponse(f"/guild/{guild_id}/tempvoice", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/tempvoice?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/tickets")

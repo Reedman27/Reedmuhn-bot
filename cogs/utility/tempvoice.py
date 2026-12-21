@@ -24,7 +24,6 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from core.db import TEMP_VOICE_OWNER_MASK, TEMP_VOICE_OWNER_PERMS
-from core.utils import manager_or_permission
 
 logger = logging.getLogger("tempvoice")
 
@@ -57,6 +56,7 @@ def channel_name_for(template: str, display_name: str) -> str:
 class TempVoice(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self._request_failures: dict[tuple[str, int], int] = {}
         bot.register_webui_wake("tempvoice_delete", self._delete_request_worker)
         bot.register_webui_wake("tempvoice_limit", self._limit_request_worker)
         self._cleaned_up = False
@@ -67,6 +67,23 @@ class TempVoice(commands.Cog):
     def cog_unload(self):
         self._delete_request_worker.cancel()
         self._limit_request_worker.cancel()
+
+    MAX_REQUEST_ATTEMPTS = 5
+
+    def _should_retry_request(self, kind: str, channel_id: int) -> bool:
+        """Count a failed dashboard request; False once it has failed
+        MAX_REQUEST_ATTEMPTS times in a row (then it's dropped and logged)."""
+        failures = getattr(self, "_request_failures", None)
+        if failures is None:
+            failures = self._request_failures = {}
+        key = (kind, channel_id)
+        failures[key] = failures.get(key, 0) + 1
+        if failures[key] >= self.MAX_REQUEST_ATTEMPTS:
+            failures.pop(key, None)
+            logger.error("giving up on dashboard temp voice %s request for channel %s after %s attempts",
+                         kind, channel_id, self.MAX_REQUEST_ATTEMPTS)
+            return False
+        return True
 
     @tasks.loop(seconds=2)
     async def _delete_request_worker(self):
@@ -85,9 +102,13 @@ class TempVoice(commands.Cog):
                         continue
                     if isinstance(channel, discord.VoiceChannel) and self.bot.db.is_temp_voice_channel(channel_id, guild.id):
                         if not await self._delete_temp_channel(channel):
-                            # Keep the request queued if Discord temporarily refuses
-                            # the deletion; the worker will retry on its next pass.
-                            self.bot.db.request_temp_voice_delete(guild.id, channel_id)
+                            # Keep the request queued if Discord refuses the
+                            # deletion, but not forever: a permanent 403 used
+                            # to retry every 2 seconds for the life of the bot.
+                            if self._should_retry_request("delete", channel_id):
+                                self.bot.db.request_temp_voice_delete(guild.id, channel_id)
+                        else:
+                            getattr(self, "_request_failures", {}).pop(("delete", channel_id), None)
                 except Exception:
                     # One bad request must not stop the rest of this guild's
                     # queue, or every later guild's, from being processed - and
@@ -123,9 +144,11 @@ class TempVoice(commands.Cog):
                         await self._forget_channel(guild, channel_id)
                     except discord.HTTPException:
                         logger.exception("failed to apply dashboard user-limit change to temp voice channel %s", channel_id)
-                        # Keep it queued so the worker retries on its next pass.
-                        self.bot.db.request_temp_voice_limit(guild.id, channel_id, user_limit)
+                        # Keep it queued so the worker retries, up to a limit.
+                        if self._should_retry_request("limit", channel_id):
+                            self.bot.db.request_temp_voice_limit(guild.id, channel_id, user_limit)
                     else:
+                        getattr(self, "_request_failures", {}).pop(("limit", channel_id), None)
                         self.bot.db.update_temp_voice_channel_limit(channel_id, user_limit)
                 except Exception:
                     logger.exception("failed to process temp voice limit request for channel %s", channel_id)
@@ -135,63 +158,6 @@ class TempVoice(commands.Cog):
         await self.bot.wait_until_ready()
 
     voicehub = app_commands.Group(name="voicehub", description="Temporary voice-channel hubs")
-
-    @voicehub.command(name="set", description="Joining this voice channel gives you your own temporary channel")
-    @app_commands.describe(
-        channel="A voice channel to add as a 'create a channel' hub",
-        user_limit="Max people allowed in channels created from this hub (0 = unlimited). Omit to leave unchanged.",
-    )
-    @manager_or_permission("manage_channels")
-    async def setvoicehub(
-        self,
-        interaction: discord.Interaction,
-        channel: discord.VoiceChannel,
-        user_limit: app_commands.Range[int, 0, 99] | None = None,
-    ):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        added = self.bot.db.add_voice_hub(interaction.guild.id, channel.id, user_limit or 0)
-        if added:
-            limit_note = f" New channels will be capped at {user_limit} people." if user_limit else ""
-            await interaction.response.send_message(
-                f"Added - joining {channel.mention} now creates a personal voice channel for whoever joins it.{limit_note}"
-            )
-        elif user_limit is not None:
-            self.bot.db.set_voice_hub_limit(interaction.guild.id, channel.id, user_limit)
-            await interaction.response.send_message(
-                f"{channel.mention} is already a voice hub - updated its default channel limit to "
-                f"{user_limit if user_limit else 'unlimited'}."
-            )
-        else:
-            await interaction.response.send_message(f"{channel.mention} is already a voice hub.")
-
-    @voicehub.command(name="remove", description="Turn off temp voice channel creation for a hub")
-    @app_commands.describe(channel="The hub voice channel to remove")
-    @manager_or_permission("manage_channels")
-    async def removevoicehub(self, interaction: discord.Interaction, channel: discord.VoiceChannel):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        removed = self.bot.db.remove_voice_hub(interaction.guild.id, channel.id)
-        await interaction.response.send_message("Removed." if removed else f"{channel.mention} wasn't a hub.")
-
-    @voicehub.command(name="list", description="List the voice hubs configured in this server")
-    @manager_or_permission("manage_channels")
-    async def listvoicehubs(self, interaction: discord.Interaction):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        hubs = self.bot.db.list_voice_hubs(interaction.guild.id)
-        if not hubs:
-            await interaction.response.send_message("No voice hubs are set.")
-            return
-        lines = []
-        for hub_id, user_limit in hubs:
-            channel = interaction.guild.get_channel(hub_id)
-            name = channel.mention if channel is not None else f"*(deleted channel {hub_id})*"
-            lines.append(f"{name} - limit: {user_limit if user_limit else 'unlimited'}")
-        await interaction.response.send_message("Voice hubs:\n" + "\n".join(lines))
 
     @voicehub.command(name="limit", description="Set how many people can join your temporary voice channel")
     @app_commands.describe(user_limit="Max people allowed in your channel (0 = unlimited)")

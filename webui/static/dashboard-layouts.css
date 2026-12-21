@@ -22,7 +22,7 @@ html[data-dashboard-layout="wii"] {
     --card: #ffffff;
     --sidebar: #ffffff;
     --text: #3c4650;
-    --muted: #6d7882;
+    --muted: #626c76; /* 4.5:1 on the grey background (was #6d7882, 3.8:1) */
     --accent: #1f9bd6;
     --accent-dim: #dbeaf3;
     --accent-contrast: #ffffff;

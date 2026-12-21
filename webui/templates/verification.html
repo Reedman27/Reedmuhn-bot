@@ -10,7 +10,9 @@
 
 {% if request.query_params.get("error") == "channel" %}<p class="error">Choose a valid text channel.</p>
 {% elif request.query_params.get("error") == "role" %}<p class="error">Choose a valid role.</p>
+{% elif request.query_params.get("error") == "roleperm" %}<p class="error">That role has moderation or admin permissions (such as Ban Members or Manage Roles), so Reedmuhn won't hand it out automatically. Pick a role without them.</p>
 {% elif request.query_params.get("saved") %}<p class="success">Saved. {% if cfg.enabled %}The verify message will update shortly.{% endif %}</p>{% endif %}
+{% set last = request_status(guild_id, "dashboard_verify_post_requests") %}{% include "_last_request.html" %}
 
 <section class="card">
     <h2>Settings</h2>
@@ -30,8 +32,8 @@
         <label for="role_id">Role given on verify</label>
         <select id="role_id" name="role_id" required>
             <option value="" disabled {% if not cfg.role_id %}selected{% endif %}>Choose a role…</option>
-            {% for rid, name, position in roles %}
-            <option value="{{ rid }}" {% if rid == cfg.role_id %}selected{% endif %}>@{{ name }}</option>
+            {% set role_problems = auto_grant_role_problems(guild_id) %}{% for rid, name, position in roles %}
+            <option value="{{ rid }}" {% if rid == cfg.role_id %}selected{% elif rid in role_problems %}disabled{% endif %}>@{{ name }}{% if rid in role_problems %} (too powerful to hand out){% endif %}</option>
             {% endfor %}
         </select>
         <label for="message">Message shown above the button</label>

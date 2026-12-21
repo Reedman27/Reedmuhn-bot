@@ -9,7 +9,7 @@
     <table><thead><tr><th>#</th><th>Rule</th><th></th></tr></thead><tbody>
     {% for rule in rules %}
     <tr><td>{{ rule.number }}</td><td>{{ rule.text }}</td><td>
-        <form method="post" action="/guild/{{ guild_id }}/rules/delete">
+        <form method="post" action="/guild/{{ guild_id }}/rules/delete" data-confirm="Delete this rule?">
             <input type="hidden" name="rule_id" value="{{ rule.id }}">
             <button type="submit" class="danger">Remove</button>
         </form>

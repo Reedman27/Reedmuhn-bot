@@ -250,31 +250,6 @@ class YouTube(commands.Cog):
             f"(Only videos uploaded *after* this point will be announced - not their existing back catalog.)"
         )
 
-    @youtube.command(name="remove", description="Stop announcing a YouTube channel's uploads")
-    @app_commands.describe(channel="The YouTube channel's URL, @handle, or channel ID to stop watching")
-    @manager_or_permission("manage_guild")
-    async def removeyoutube(self, interaction: discord.Interaction, channel: str):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        await interaction.response.defer()
-
-        raw = channel.strip()
-        watched_ids = {yt_id for yt_id, *_rest in self.bot.db.list_youtube_watches(interaction.guild.id)}
-
-        # Already-watched IDs skip the network round trip; anything else
-        # (a URL/handle, or an ID that's since gone stale on YouTube's end)
-        # gets resolved the same way setyoutube does.
-        target_id = raw if raw in watched_ids else None
-        if target_id is None:
-            if self.session is None:
-                self.session = aiohttp.ClientSession()
-            resolved = await resolve_youtube_channel(self.session, raw)
-            target_id = resolved[0] if resolved else None
-
-        removed = target_id is not None and self.bot.db.remove_youtube_watch(interaction.guild.id, target_id)
-        await interaction.followup.send("Removed." if removed else "Wasn't watching that channel.")
-
     @youtube.command(name="list", description="List YouTube channels being watched")
     async def listyoutube(self, interaction: discord.Interaction):
         if interaction.guild is None:

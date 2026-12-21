@@ -109,7 +109,11 @@ TOPICS = [
                 [
                     "A name on the access list wins over Discord permissions for everyone except the server owner, "
                     "so an Administrator can deliberately be kept to the Staff view.",
-                    "A user demoted in Discord loses dashboard access within about a minute.",
+                    "Discord permissions are re-checked about once a minute (up to five minutes if Discord can't be "
+                    "reached), so someone who loses Manage Server loses that route in. A name on the access list "
+                    "keeps its level whatever the person's Discord roles are: remove it from the list to revoke it.",
+                    "Moderation actions queued from the dashboard are also checked by the bot against the person's "
+                    "own Discord permissions and role position, so dashboard access alone isn't enough to ban someone.",
                 ],
             ),
         ],
@@ -155,7 +159,9 @@ TOPICS = [
                     "tempnick. The Moderation page can also queue kick, ban, tempban, unban, mute, unmute, timeout and "
                     "untimeout against a member.",
                     "The dashboard is a separate process, so these are queued in the database and carried out by the "
-                    "bot, which keeps Discord permissions and role-hierarchy checks on the bot's side. Temporary "
+                    "bot. Before acting, the bot checks the person who asked: they need the same Discord permission "
+                    "as the slash command (or a Bot Manager role), and their highest role must be above the member's. "
+                    "If not, the action is marked failed with the reason, and nothing happens in Discord. Temporary "
                     "failures (rate limits, Discord server errors) are retried with a growing delay, up to six "
                     "attempts. Timeouts are capped at Discord's own limit of 28 days.",
                 ],
@@ -170,8 +176,9 @@ TOPICS = [
             sec(
                 "Muted role",
                 [
-                    "/moderation muterole set, create, settings and preset configure the role, including what it "
-                    "blocks. Roles stripped for a mute are restored when the mute ends.",
+                    "Choose the Muted role and what it blocks on the Moderation page. In Discord, /moderation muterole "
+                    "create makes or repairs the role and /moderation muterole preset applies a common setup. "
+                    "Roles stripped for a mute are restored when the mute ends.",
                 ],
             ),
         ],
@@ -181,7 +188,7 @@ TOPICS = [
         "warnings", "Warnings and the warning window", "Moderation & Safety",
         "How warnings add up toward automatic punishments, and why they never expire unless you ask.",
         page="automod", page_label="AutoMod (Warning window, Escalation tiers)",
-        commands=("automod escalation",),
+        commands=("moderation warn",),
         sections=[
             sec(
                 "Description",
@@ -265,7 +272,9 @@ TOPICS = [
                 "Defaults",
                 bullets=[
                     "Off until enabled.",
-                    "Threshold 3 watched actions within 10 seconds.",
+                    "Each kind of action is counted separately for each person. Three channel or role deletions, "
+                    "webhooks or bot adds within 10 seconds trigger it; bans and kicks have their own limit of ten, "
+                    "because moderators often remove several raiders at once.",
                     "Watched actions: channel delete, role delete, ban, kick, webhook create, bot added.",
                     "Punishment: ban. The choices are ban, kick, timeout and strip roles.",
                     "Auto-recovery is on: deleted channels and roles are recreated by name and type only, not "
@@ -275,7 +284,12 @@ TOPICS = [
             sec(
                 "Notes",
                 [
-                    "Members can be whitelisted, and incidents are listed and optionally reported to a log channel.",
+                    "Moderator roles can be set on the dashboard: their bans and kicks aren't counted, but their "
+                    "deletions still are. Members can also be fully exempted.",
+                    "Only the server owner can turn Anti-Nuke off or change who it ignores, so a compromised staff "
+                    "account can't switch it off first.",
+                    "Actions done through Reedmuhn itself (slash commands, the dashboard) are never counted.",
+                    "Incidents are listed and optionally reported to a log channel.",
                     "Counters live in memory, so a bot restart resets everyone's count to zero.",
                 ],
             ),
@@ -498,14 +512,14 @@ TOPICS = [
     # --------------------------------------------------------------- Community
     topic(
         "welcome", "Welcome & Roles", "Community",
-        "Welcome messages, optional welcome card images and an automatic role for new members.",
+        "Welcome and goodbye messages, optional welcome card images and an automatic role for new members.",
         page="welcome",
         commands=("welcome",),
         sections=[
             sec(
                 "Placeholders",
                 [
-                    "These work in the welcome message:",
+                    "These work in the welcome and goodbye messages. The page shows a live preview as you type.",
                 ],
                 [
                     "{mention} or {user}: mentions the member",
@@ -520,8 +534,13 @@ TOPICS = [
             sec(
                 "Notes",
                 [
+                    "Turning off welcomes or goodbyes keeps the message text, so turning them back on is just picking "
+                    "a channel. Goodbyes never ping anyone, since the person has already left.",
                     "The welcome message and the autorole are independent: if posting fails the member still gets "
                     "the role. For the autorole to work, the bot's own role must sit above it in the role list.",
+                    "Roles with moderation or admin permissions (Ban Members, Manage Roles, Administrator and similar) "
+                    "can't be used as the autorole, the verification role or a reaction role, because anyone could "
+                    "get them. Give those roles by hand.",
                 ],
             ),
         ],
@@ -551,7 +570,9 @@ TOPICS = [
         sections=[
             sec(
                 "Description",
-                ["Specific roles can be excluded so they are never restored."],
+                ["Specific roles can be excluded so they are never restored.",
+                 "Roles with moderation or admin permissions are never restored automatically, so a kicked staff "
+                 "account can't get its powers back just by rejoining. Re-grant those by hand."],
             ),
         ],
         see_also=("welcome", "reactionroles"),
@@ -634,8 +655,8 @@ TOPICS = [
                 [
                     "Optional and off by default. The whole server shares one bank: it earns a save each time the "
                     "count reaches a multiple of the save interval (50 by default). When a mistake happens and a save "
-                    "is banked, the save is spent and counting carries on. Turn saves on or tune them with "
-                    "/counting save-config or on the Counting page.",
+                    "is banked, the save is spent and counting carries on. Turn saves on or tune them on the "
+                    "Counting page.",
                 ],
             ),
         ],
@@ -657,7 +678,7 @@ TOPICS = [
         "leveling", "Leveling", "Fun & Economy",
         "XP for chatting, level-up announcements and role rewards.",
         page="leveling",
-        commands=("extras rank", "extras leaderboard", "extras levelconfig", "extras levelrole", "extras noxpchannel", "extras boostrole"),
+        commands=("extras rank", "extras leaderboard", "extras levelrole-list"),
         sections=[
             sec(
                 "Defaults",
@@ -665,8 +686,8 @@ TOPICS = [
                     "A member earns 10 XP per message, at most once every 60 seconds. Level-up messages can use "
                     "{user}, {level} and {server}. Channels can be set to earn no XP, and a role can carry an XP "
                     "multiplier.",
-                    "These /extras admin commands check the Manage Server permission only; Bot Manager roles do not "
-                    "apply to them.",
+                    "Level-up messages, level rewards, no-XP channels and XP boosts are set on the Leveling page. "
+                    "/extras levelrole-list shows the rewards in Discord.",
                 ],
             ),
         ],
@@ -776,9 +797,9 @@ TOPICS = [
             sec(
                 "Setup",
                 [
-                    "/ticket setup picks the category tickets are created under and the support role that can see "
-                    "them. /ticket setpanel posts the 'Open a Ticket' button. You can choose whether closing a "
-                    "ticket deletes its channel.",
+                    "The Tickets page picks the category tickets are created under and the support role that can "
+                    "see them, and whether closing a ticket deletes its channel. /ticket setpanel (or the page) "
+                    "posts the 'Open a Ticket' button.",
                 ],
             ),
         ],
@@ -835,7 +856,7 @@ TOPICS = [
         "counters", "Live counters", "Server Tools",
         "Voice channels whose names show live server numbers.",
         page="counters",
-        commands=("extras counter",),
+        commands=(),
         sections=[
             sec(
                 "Description",
@@ -845,13 +866,19 @@ TOPICS = [
     ),
     topic(
         "info", "Info and utility commands", "Server Tools",
-        "Member lookup, server facts, latency, the source code link and posting as the bot.",
+        "Command help, member lookup, server facts, latency, the source code link and posting as the bot.",
         page="", page_label="Dashboard (server info on the Overview)",
-        commands=("whois", "serverinfo", "ping", "source", "say"),
+        commands=("help", "whois", "serverinfo", "ping", "source", "say"),
         sections=[
             sec(
                 "Notes",
                 [
+                    "/help lists the commands you can use, and /help topic:<group> lists everything in one group. "
+                    "It's built from the bot's live commands, so it's never out of date.",
+                    "Admin command groups (AutoMod, Anti-Nuke, Logging, Welcome and similar) are hidden from members "
+                    "who lack the matching Discord permission. A server admin can change who sees them in Discord's "
+                    "Server Settings, Integrations, Reedmuhn. A Bot Manager role without that permission needs to be "
+                    "added there to see them; the bot still checks permissions itself either way.",
                     "/serverinfo shows the same facts as the dashboard Overview: people and bots, channels, roles, "
                     "boosts, owner and server age. /say can only be used by the server owner or an Administrator. "
                     "/source links to the bot's source code and license (AGPLv3).",
@@ -902,7 +929,7 @@ TOPICS = [
         "twitch-feeds", "Twitch and RSS feeds", "Integrations",
         "Live notifications for Twitch channels and posts from RSS or Atom feeds.",
         page="twitch", page_label="Twitch (and RSS Feeds)",
-        commands=("extras twitch", "extras feed"),
+        commands=(),
         sections=[
             sec(
                 "Twitch",

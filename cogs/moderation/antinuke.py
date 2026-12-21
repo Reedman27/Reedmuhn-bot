@@ -51,20 +51,38 @@ ACTION_LABELS = {
     "bot_add": "Bot Added",
 }
 PUNISHMENTS = ("BAN", "KICK", "TIMEOUT", "STRIP_ROLES")
+# Actions moderators do in bulk during a raid. They have their own (higher)
+# threshold, and members with a configured moderator role are not counted.
+MEMBER_ACTIONS = frozenset({"ban", "kick"})
 MAX_TIMEOUT_SECONDS = 28 * 86400  # Discord's own timeout ceiling
 
 
 class AntiNuke(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        # (guild_id, user_id) -> deque[timestamp] of watched-action hits in
-        # the current rolling window. Same shape as automod's per-user
-        # tracker, just keyed on audit-log actor instead of message author.
-        self.hits: dict[tuple[int, int], deque] = defaultdict(deque)
+        # (guild_id, user_id, action_key) -> deque[timestamp] of hits in the
+        # current rolling window. Counted per action type, so a moderator who
+        # bans two raiders and kicks one isn't treated as three of the same
+        # destructive action.
+        self.hits: dict[tuple[int, int, str], deque] = defaultdict(deque)
 
     antinuke = app_commands.Group(
-        name="antinuke", description="Configure automatic protection against mass-destructive actions"
+        name="antinuke", description="Configure automatic protection against mass-destructive actions", default_permissions=discord.Permissions(manage_guild=True)
     )
+
+    @staticmethod
+    async def _owner_only(interaction: discord.Interaction, what: str) -> bool:
+        """Anti-Nuke protects against compromised staff accounts, so the
+        settings that would let such an account switch it off (disabling it,
+        exempting people) are reserved for the server owner."""
+        if interaction.guild is not None and interaction.user.id == interaction.guild.owner_id:
+            return True
+        await interaction.response.send_message(
+            f"Only the server owner can {what}. Anti-Nuke exists to stop a compromised staff account, "
+            "so staff can't switch it off.",
+            ephemeral=True,
+        )
+        return False
 
     # ---- audit log listener ----
 
@@ -88,21 +106,11 @@ class AntiNuke(commands.Cog):
             return  # never act against the server owner
         if actor.id in self.bot.db.list_antinuke_whitelist(guild.id):
             return
+        if action_key in MEMBER_ACTIONS and self._has_mod_role(guild, actor.id):
+            return  # moderators banning/kicking during a raid is normal
 
-        now = time.time()
-        key = (guild.id, actor.id)
-        window = self.hits[key]
-        window.append(now)
-        cutoff = now - cfg["window_seconds"]
-        while window and window[0] < cutoff:
-            window.popleft()
-
-        if len(window) < cfg["threshold"]:
+        if not self.record_hit(guild.id, actor.id, action_key, cfg):
             return
-
-        # Threshold crossed - reset so a single punished burst doesn't keep
-        # re-triggering as later hits within the same window still arrive.
-        window.clear()
 
         member = guild.get_member(actor.id)
         if member is None:
@@ -115,6 +123,33 @@ class AntiNuke(commands.Cog):
             recovery_result = await self._attempt_recovery(guild, entry, action_key)
         if recovery_result is not None:
             await self._log_recovery(guild, action_key, recovery_result, cfg)
+
+    @staticmethod
+    def threshold_for(action_key: str, cfg: dict) -> int:
+        if action_key in MEMBER_ACTIONS:
+            return int(cfg.get("member_action_threshold") or cfg["threshold"])
+        return int(cfg["threshold"])
+
+    def record_hit(self, guild_id: int, actor_id: int, action_key: str, cfg: dict, now: float | None = None) -> bool:
+        """Count one watched action. True when this one crosses the threshold
+        (and the counter is reset, so one burst triggers only once)."""
+        now = time.time() if now is None else now
+        window = self.hits[(guild_id, actor_id, action_key)]
+        window.append(now)
+        cutoff = now - cfg["window_seconds"]
+        while window and window[0] < cutoff:
+            window.popleft()
+        if len(window) < self.threshold_for(action_key, cfg):
+            return False
+        window.clear()
+        return True
+
+    def _has_mod_role(self, guild: discord.Guild, user_id: int) -> bool:
+        mod_roles = set(self.bot.db.list_antinuke_mod_roles(guild.id))
+        if not mod_roles:
+            return False
+        member = guild.get_member(user_id)
+        return member is not None and any(role.id in mod_roles for role in member.roles)
 
     async def _punish(self, guild: discord.Guild, member: discord.Member, action_key: str, cfg: dict) -> None:
         me = guild.me
@@ -147,7 +182,7 @@ class AntiNuke(commands.Cog):
             logger.exception("antinuke: failed to apply %s to %s in guild %s", punishment, member.id, guild.id)
             applied = f"{punishment} (failed - check bot permissions/role position)"
 
-        self.bot.db.record_antinuke_incident(guild.id, member.id, action_key, applied, cfg["threshold"])
+        self.bot.db.record_antinuke_incident(guild.id, member.id, action_key, applied, self.threshold_for(action_key, cfg))
         await self._log(guild, member, action_key, applied, cfg)
 
     async def _attempt_recovery(self, guild: discord.Guild, entry: discord.AuditLogEntry, action_key: str) -> str:
@@ -275,7 +310,8 @@ class AntiNuke(commands.Cog):
             name="Enforcement Policy",
             value=(
                 f"Default Punishment: **{cfg['default_punishment']}**\n"
-                f"Trigger: **{cfg['threshold']}** actions / **{cfg['window_seconds']}s**\n"
+                f"Trigger: **{cfg['threshold']}** deletions/webhooks/bot adds, or "
+                f"**{cfg['member_action_threshold']}** bans/kicks, within **{cfg['window_seconds']}s**\n"
                 f"Available Actions: {', '.join(PUNISHMENTS)}"
             ),
             inline=False,
@@ -298,51 +334,20 @@ class AntiNuke(commands.Cog):
         self.bot.db.set_antinuke_enabled(interaction.guild.id, True)
         await interaction.response.send_message("Anti-nuke protection is now **enabled**.", ephemeral=True)
 
-    @antinuke.command(name="disable", description="Turn anti-nuke protection off for this server")
+    @antinuke.command(name="disable", description="Turn anti-nuke protection off (server owner only)")
     @manager_or_permission("manage_guild")
     async def antinuke_disable(self, interaction: discord.Interaction):
+        if not await self._owner_only(interaction, "turn Anti-Nuke off"):
+            return
         self.bot.db.set_antinuke_enabled(interaction.guild.id, False)
         await interaction.response.send_message("Anti-nuke protection is now **disabled**.", ephemeral=True)
 
-    @antinuke.command(name="autorecovery", description="Toggle basic auto-recreation of deleted channels/roles (name/type only, not permissions or position)")
-    @app_commands.describe(enabled="Whether auto-recovery should be on")
-    @manager_or_permission("manage_guild")
-    async def antinuke_autorecovery(self, interaction: discord.Interaction, enabled: bool):
-        self.bot.db.set_antinuke_auto_recovery(interaction.guild.id, enabled)
-        await interaction.response.send_message(
-            f"Auto-recovery is now **{'on' if enabled else 'off'}**.", ephemeral=True
-        )
-
-    @antinuke.command(name="punishment", description="Set the default punishment applied when anti-nuke triggers")
-    @app_commands.describe(action="Punishment to apply")
-    @app_commands.choices(action=[app_commands.Choice(name=p, value=p) for p in PUNISHMENTS])
-    @manager_or_permission("manage_guild")
-    async def antinuke_punishment(self, interaction: discord.Interaction, action: app_commands.Choice[str]):
-        self.bot.db.set_antinuke_punishment(interaction.guild.id, action.value)
-        await interaction.response.send_message(f"Default punishment set to **{action.value}**.", ephemeral=True)
-
-    @antinuke.command(name="threshold", description="Set how many watched actions in a window trigger anti-nuke")
-    @app_commands.describe(count="Number of actions", seconds="Rolling window, in seconds")
-    @manager_or_permission("manage_guild")
-    async def antinuke_threshold(
-        self, interaction: discord.Interaction, count: app_commands.Range[int, 1, 50], seconds: app_commands.Range[int, 1, 3600]
-    ):
-        self.bot.db.set_antinuke_threshold(interaction.guild.id, count, seconds)
-        await interaction.response.send_message(
-            f"Anti-nuke now triggers at **{count}** watched action(s) within **{seconds}s**.", ephemeral=True
-        )
-
-    @antinuke.command(name="logchannel", description="Set where anti-nuke incidents are reported")
-    @app_commands.describe(channel="Text channel for anti-nuke logs")
-    @manager_or_permission("manage_guild")
-    async def antinuke_logchannel(self, interaction: discord.Interaction, channel: discord.TextChannel):
-        self.bot.db.set_antinuke_log_channel(interaction.guild.id, channel.id)
-        await interaction.response.send_message(f"Anti-nuke incidents will be logged to {channel.mention}.", ephemeral=True)
-
-    @antinuke.command(name="whitelist", description="Exempt a member from anti-nuke detection")
+    @antinuke.command(name="whitelist", description="Exempt a member from anti-nuke detection (server owner only)")
     @app_commands.describe(user="Member to exempt", remove="Remove them from the whitelist instead")
     @manager_or_permission("manage_guild")
     async def antinuke_whitelist(self, interaction: discord.Interaction, user: discord.Member, remove: bool = False):
+        if not await self._owner_only(interaction, "change who Anti-Nuke ignores"):
+            return
         if remove:
             self.bot.db.remove_antinuke_whitelist(interaction.guild.id, user.id)
             await interaction.response.send_message(f"Removed {user.mention} from the anti-nuke whitelist.", ephemeral=True)

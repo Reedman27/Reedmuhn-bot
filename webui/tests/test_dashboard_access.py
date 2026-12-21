@@ -96,7 +96,7 @@ def test_owner_can_grant_and_revoke_and_it_applies_immediately(discord, app_modu
     assert other.get(f"/guild/{GUILD_A}").status_code == 303
     token = csrf(owner)
     added = owner.post(f"/guild/{GUILD_A}/access/add", data={"member": "random", "level": "staff", "_csrf_token": token})
-    assert added.headers["location"] == f"/guild/{GUILD_A}/access"
+    assert added.headers["location"] == f"/guild/{GUILD_A}/access?flash=saved"
     assert other.get(f"/guild/{GUILD_A}").status_code == 200
     assert RANDOM_ID in owner.get(f"/guild/{GUILD_A}/access").text
     owner.post(f"/guild/{GUILD_A}/access/remove", data={"user_id": RANDOM_ID, "_csrf_token": token})
@@ -106,7 +106,7 @@ def test_owner_can_grant_and_revoke_and_it_applies_immediately(discord, app_modu
 def test_manager_can_grant_by_default(discord, app_module):
     mod = login(app_module, "modA")
     resp = mod.post(f"/guild/{GUILD_A}/access/add", data={"member": "Random Person", "level": "staff", "_csrf_token": csrf(mod)})
-    assert resp.headers["location"] == f"/guild/{GUILD_A}/access"
+    assert resp.headers["location"] == f"/guild/{GUILD_A}/access?flash=saved"
     assert app_module.db.get_dashboard_access_level(GUILD_A, RANDOM_ID) == "staff"
 
 
@@ -131,7 +131,7 @@ def test_bad_member_input_is_a_clean_error(discord, app_module):
 def test_a_pasted_discord_id_is_accepted_even_if_the_person_is_not_cached(discord, app_module):
     owner = login(app_module, "admin")
     resp = owner.post(f"/guild/{GUILD_A}/access/add", data={"member": "123456789012345678", "level": "staff", "_csrf_token": csrf(owner)})
-    assert resp.headers["location"] == f"/guild/{GUILD_A}/access"
+    assert resp.headers["location"] == f"/guild/{GUILD_A}/access?flash=saved"
     assert app_module.db.get_dashboard_access_level(GUILD_A, "123456789012345678") == "staff"
     short = owner.post(f"/guild/{GUILD_A}/access/add", data={"member": "12345", "level": "staff", "_csrf_token": csrf(owner)})
     assert short.headers["location"].endswith("?error=member")

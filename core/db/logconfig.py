@@ -174,6 +174,24 @@ class LoggingMixin:
         )
         self.conn.commit()
 
+    def turn_off_welcome(self, guild_id: int) -> None:
+        """Stop posting welcomes but keep the message text, so turning it
+        back on is just picking a channel again."""
+        self.conn.execute("UPDATE guild_config SET welcome_channel_id = NULL WHERE guild_id = ?", (guild_id,))
+        self.conn.commit()
+
+    def set_goodbye(self, guild_id: int, channel_id: int | None, message: str | None) -> None:
+        """channel_id None turns goodbyes off (the message is kept)."""
+        self.conn.execute(
+            """INSERT INTO guild_config (guild_id, goodbye_channel_id, goodbye_message)
+               VALUES (?, ?, ?)
+               ON CONFLICT(guild_id) DO UPDATE SET
+                   goodbye_channel_id = excluded.goodbye_channel_id,
+                   goodbye_message = COALESCE(excluded.goodbye_message, guild_config.goodbye_message)""",
+            (guild_id, channel_id, message),
+        )
+        self.conn.commit()
+
     def set_autorole(self, guild_id: int, role_id: int) -> None:
         self.conn.execute(
             """INSERT INTO guild_config (guild_id, autorole_id)

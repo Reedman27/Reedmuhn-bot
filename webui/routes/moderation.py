@@ -30,6 +30,7 @@ from main import (  # noqa: F401 - names a bare `import *` doesn't re-export
     _forget_session,
     _guild_cache,
     _is_local_admin,
+    _requester_id,
     _lifespan,
     _nav_visible,
     _origin_of,
@@ -49,7 +50,7 @@ async def save_votekick_config(request: Request, guild_id: int, enabled: str = F
     if not 1 <= required_votes <= 100 or not 1 <= duration_minutes <= 1440:
         return RedirectResponse(f"/guild/{guild_id}/moderation?error=votekick", status_code=303)
     db.set_votekick_config(guild_id, enabled == "on", required_votes, duration_minutes * 60)
-    return RedirectResponse(f"/guild/{guild_id}/moderation", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/moderation?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/moderation")
@@ -148,6 +149,7 @@ async def moderation_page(request: Request, guild_id: int, user_id: Optional[int
             "reason": row[4], "status": row[5],
             "created_at": datetime.fromtimestamp(row[6]).strftime("%Y-%m-%d %H:%M"),
             "error": row[8],
+            "requested_by": member_label(guild_id, row[9]) if row[9] else ("Dashboard (local login)" if row[9] == 0 else "Unknown"),
         }
         for row in db.recent_mod_actions(guild_id, 15)
     ]
@@ -192,7 +194,7 @@ async def queue_dashboard_purge(
     if target is not None and not any(uid == target for uid, _display, _name in db.list_bot_members(guild_id)):
         return RedirectResponse(f"/guild/{guild_id}/moderation?error=purge", status_code=303)
     reason = reason.strip()[:500] or "WebUI message purge"
-    db.queue_purge_request(guild_id, channel_id, target, amount, reason)
+    db.queue_purge_request(guild_id, channel_id, target, amount, reason, requested_by=_requester_id(request))
     await _wake("purge")
     return RedirectResponse(f"/guild/{guild_id}/moderation?purge=queued", status_code=303)
 
@@ -210,11 +212,12 @@ async def add_warn_route(request: Request, guild_id: int, user_id: int = Form(..
     if (r := await require_auth(request)):
         return r
     reason = reason.strip() or "No reason given"
-    # moderator_id 0 is a sentinel meaning "issued from the dashboard" -
-    # there's no per-admin dashboard login to attribute it to a specific
-    # Discord user, unlike /warn issued in Discord itself.
-    db.add_warn(guild_id, user_id, 0, reason, int(time.time()))
-    queue_warn_escalation_if_due(guild_id, user_id, reason)
+    # The signed-in user's Discord ID is recorded as the moderator. 0 still
+    # means "dashboard, unknown person" (the development password login, or
+    # warnings recorded before this was attributed).
+    requester = _requester_id(request)
+    db.add_warn(guild_id, user_id, requester or 0, reason, int(time.time()))
+    queue_warn_escalation_if_due(guild_id, user_id, reason, requested_by=requester)
     _wake_fire_and_forget("mod_action")
     return RedirectResponse(f"/guild/{guild_id}/moderation?tab=warnings&user_id={user_id}", status_code=303)
 
@@ -261,10 +264,10 @@ async def save_muted_role(request: Request, guild_id: int, role_id: str = Form("
     elif validate_role(guild_id, int(role_id)):
         db.set_muted_role(guild_id, int(role_id))
     else:
-        return RedirectResponse(f"/guild/{guild_id}/moderation", status_code=303)
+        return RedirectResponse(f"/guild/{guild_id}/moderation?flash=invalid", status_code=303)
     db.queue_mute_role_sync(guild_id, "WebUI: Muted role changed")
     await _wake("mute_role_sync")
-    return RedirectResponse(f"/guild/{guild_id}/moderation", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/moderation?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/moderation/muted-role-settings")
@@ -290,7 +293,7 @@ async def save_muted_role_settings(
     db.set_muted_strip_roles(guild_id, strip_roles == "on")
     db.queue_mute_role_sync(guild_id, "WebUI: Muted role settings changed")
     await _wake("mute_role_sync")
-    return RedirectResponse(f"/guild/{guild_id}/moderation", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/moderation?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/moderation/muted-role-preset")
@@ -302,7 +305,7 @@ async def save_muted_role_preset(request: Request, guild_id: int, preset: str = 
     db.set_muted_settings(guild_id, **MUTE_PRESETS[preset])
     db.queue_mute_role_sync(guild_id, f"WebUI: Muted role preset applied ({preset})")
     await _wake("mute_role_sync")
-    return RedirectResponse(f"/guild/{guild_id}/moderation", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/moderation?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/moderation/tempbans/unban")
@@ -359,28 +362,127 @@ async def queue_dashboard_mod_action(
             return RedirectResponse(f"/guild/{guild_id}/moderation?error=action", status_code=303)
 
     reason = reason.strip()[:500] or "WebUI moderation action"
-    db.queue_mod_action(guild_id, target_id, action, duration_seconds, reason)
+    db.queue_mod_action(guild_id, target_id, action, duration_seconds, reason, requested_by=_requester_id(request))
     await _wake("mod_action")
     return RedirectResponse(f"/guild/{guild_id}/moderation?action=queued", status_code=303)
 
 
+# Mirrors cogs/moderation/antinuke.py (this process doesn't import discord.py).
+ANTINUKE_PUNISHMENTS = {
+    "BAN": "Ban",
+    "KICK": "Kick",
+    "TIMEOUT": "Timeout (28 days)",
+    "STRIP_ROLES": "Remove their roles",
+}
+ANTINUKE_ACTIONS = {
+    "channel_delete": "Channel deleted",
+    "role_delete": "Role deleted",
+    "webhook_create": "Webhook created",
+    "bot_add": "Bot added",
+    "ban": "Member banned",
+    "kick": "Member kicked",
+}
+
+
+def _is_guild_owner(request: Request) -> bool:
+    return _is_local_admin(request) or bool(getattr(request.state, "is_guild_owner", False))
+
+
 @app.get("/guild/{guild_id}/antinuke")
-async def antinuke_page(request: Request,guild_id:int):
-    if (r := await require_auth(request)): return r
-    cfg=db.get_antinuke_config(guild_id)
-    return render(request,"antinuke.html",guild_id,"antinuke",cfg=cfg,channels=db.list_bot_channels(guild_id,"text")+db.list_bot_channels(guild_id,"news"),incidents=db.list_antinuke_incidents(guild_id,20))
+async def antinuke_page(request: Request, guild_id: int):
+    if (r := await require_auth(request)):
+        return r
+    cfg = db.get_antinuke_config(guild_id)
+    incidents = [
+        {
+            "when": datetime.fromtimestamp(created_at).strftime("%Y-%m-%d %H:%M"),
+            "user": member_label(guild_id, user_id),
+            "action": ANTINUKE_ACTIONS.get(trigger, trigger),
+            "punishment": punishment, "hits": hits,
+        }
+        for _id, user_id, trigger, punishment, hits, created_at in db.list_antinuke_incidents(guild_id, 20)
+    ]
+    roles = [(rid, name) for rid, name, _pos, _perms, managed in db.list_bot_roles_full(guild_id)
+             if not managed and rid != guild_id]
+    return render(
+        request, "antinuke.html", guild_id, "antinuke", cfg=cfg,
+        channels=db.list_bot_channels(guild_id, "text") + db.list_bot_channels(guild_id, "news"),
+        incidents=incidents, punishments=ANTINUKE_PUNISHMENTS, action_labels=ANTINUKE_ACTIONS,
+        roles=roles, mod_roles=set(db.list_antinuke_mod_roles(guild_id)),
+        whitelist=[(uid, member_label(guild_id, uid)) for uid in db.list_antinuke_whitelist(guild_id)],
+        members=db.list_bot_members(guild_id), is_owner=_is_guild_owner(request),
+    )
+
+
+def _int_field(value, default: int, low: int, high: int) -> int:
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, number))
 
 
 @app.post("/guild/{guild_id}/antinuke/save")
-async def antinuke_save(request: Request,guild_id:int,enabled:str=Form(""),auto_recovery:str=Form(""),punishment:str=Form("BAN"),threshold:int=Form(3),window_seconds:int=Form(10),log_channel_id:str=Form("")):
-    if (r := await require_auth(request)): return r
-    punishment=punishment.upper() if punishment.upper() in {"BAN","KICK"} else "BAN"
-    db.set_antinuke_enabled(guild_id,enabled=="on"); db.set_antinuke_auto_recovery(guild_id,auto_recovery=="on"); db.set_antinuke_punishment(guild_id,punishment)
-    db.set_antinuke_threshold(guild_id,max(1,min(50,threshold)),max(1,min(300,window_seconds)))
-    cid=int(log_channel_id) if log_channel_id else None
-    if cid and not validate_channel(guild_id,cid,("text","news")): cid=None
-    db.set_antinuke_log_channel(guild_id,cid)
-    return RedirectResponse(f"/guild/{guild_id}/antinuke",status_code=303)
+async def antinuke_save(request: Request, guild_id: int):
+    """Save the Anti-Nuke page.
+
+    Turning protection off, and changing who it ignores (exempt members and
+    moderator roles), is reserved for the server owner: Anti-Nuke exists to
+    stop a compromised staff account, so staff can't switch it off. Everything
+    else (thresholds, punishment, logging) can be changed by anyone with full
+    dashboard access.
+    """
+    if (r := await require_auth(request)):
+        return r
+    form = await request.form()
+    cfg = db.get_antinuke_config(guild_id)
+    owner = _is_guild_owner(request)
+    notes = []
+
+    enabled = form.get("enabled") == "on"
+    if enabled or owner:
+        db.set_antinuke_enabled(guild_id, enabled)
+    elif cfg["enabled"]:
+        notes.append("owner_disable")
+    db.set_antinuke_auto_recovery(guild_id, form.get("auto_recovery") == "on")
+
+    punishment = str(form.get("punishment", "")).upper()
+    if punishment not in ANTINUKE_PUNISHMENTS:
+        return RedirectResponse(f"/guild/{guild_id}/antinuke?error=punishment", status_code=303)
+    db.set_antinuke_punishment(guild_id, punishment)
+
+    db.set_antinuke_threshold(
+        guild_id,
+        _int_field(form.get("threshold"), cfg["threshold"], 1, 50),
+        _int_field(form.get("window_seconds"), cfg["window_seconds"], 1, 3600),
+    )
+    db.set_antinuke_member_action_threshold(
+        guild_id, _int_field(form.get("member_action_threshold"), cfg["member_action_threshold"], 1, 100),
+    )
+    watched = [a for a in ANTINUKE_ACTIONS if form.get(f"watch_{a}") == "on"]
+    db.set_antinuke_watched_actions(guild_id, watched)
+
+    raw_channel = str(form.get("log_channel_id", "")).strip()
+    cid = int(raw_channel) if raw_channel.isdigit() else None
+    if cid and not validate_channel(guild_id, cid, ("text", "news")):
+        cid = None
+    db.set_antinuke_log_channel(guild_id, cid)
+
+    if owner:
+        known_roles = {rid for rid, _n, _p in db.list_bot_roles(guild_id)}
+        chosen = [int(v) for v in form.getlist("mod_roles") if str(v).isdigit() and int(v) in known_roles]
+        db.set_antinuke_mod_roles(guild_id, chosen, added_by=_requester_id(request))
+        for uid in form.getlist("whitelist_remove"):
+            if str(uid).isdigit():
+                db.remove_antinuke_whitelist(guild_id, int(uid))
+        add = str(form.get("whitelist_add", "")).strip()
+        if add.isdigit():
+            db.add_antinuke_whitelist(guild_id, int(add), _requester_id(request) or 0)
+    elif form.getlist("mod_roles") or form.get("whitelist_add") or form.getlist("whitelist_remove"):
+        notes.append("owner_exempt")
+
+    suffix = "saved=1" + "".join(f"&note={n}" for n in notes)
+    return RedirectResponse(f"/guild/{guild_id}/antinuke?{suffix}", status_code=303)
 
 
 @app.get("/guild/{guild_id}/raid")
@@ -465,7 +567,7 @@ async def auto_create_log_channels(request: Request, guild_id: int):
         if not db.get_all_log_channels(guild_id).get(key):
             db.queue_log_channel_create(guild_id, key, "WebUI: create/reuse all log channels")
     await _wake("log_channel_create")
-    return RedirectResponse(f"/guild/{guild_id}/logging", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/logging?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/logging/channel")
@@ -489,7 +591,7 @@ async def save_logging_channel(request: Request, guild_id: int, category: str = 
         if not validate_channel(guild_id, cid, ("text", "news")):
             return RedirectResponse(f"/guild/{guild_id}/logging?error=channel", status_code=303)
         db.set_log_channel(guild_id, category, cid)
-    return RedirectResponse(f"/guild/{guild_id}/logging", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/logging?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/logging/ignore/add")
@@ -499,7 +601,7 @@ async def add_logging_ignore(request: Request, guild_id: int, channel_id: int = 
     if not validate_channel(guild_id, channel_id, ("text", "news")):
         return RedirectResponse(f"/guild/{guild_id}/logging?error=channel", status_code=303)
     db.add_ignored_log_channel(guild_id, channel_id)
-    return RedirectResponse(f"/guild/{guild_id}/logging", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/logging?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/logging/ignore/delete")
@@ -507,7 +609,7 @@ async def delete_logging_ignore(request: Request, guild_id: int, channel_id: int
     if (r := await require_auth(request)):
         return r
     db.remove_ignored_log_channel(guild_id, channel_id)
-    return RedirectResponse(f"/guild/{guild_id}/logging", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/logging?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/automod")
@@ -544,7 +646,7 @@ async def save_automod_enabled(request: Request, guild_id: int, enabled: str = F
     if (r := await require_auth(request)):
         return r
     db.set_automod_enabled(guild_id, enabled == "on")
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/invites")
@@ -552,7 +654,7 @@ async def save_automod_invites(request: Request, guild_id: int, block_invites: s
     if (r := await require_auth(request)):
         return r
     db.set_automod_invites(guild_id, block_invites == "on")
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/invites/settings")
@@ -566,7 +668,7 @@ async def save_automod_invite_settings(request: Request, guild_id: int, invite_m
     db.set_automod_invite_allow_own(guild_id, allow_own == "on")
     db.record_bot_event("automod.invite_settings", guild_id, None, None,
                          f"mode={invite_mode} allow_own={allow_own == 'on'}", source="dashboard_automod")
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/invites/allow/add")
@@ -579,7 +681,7 @@ async def add_automod_invite_allow(request: Request, guild_id: int, entry: str =
         return RedirectResponse(f"/guild/{guild_id}/automod?error=inviteallow", status_code=303)
     db.record_bot_event("automod.invite_allow_add", guild_id, None, None,
                          f"{kind}={value}", source="dashboard_automod")
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/invites/allow/delete")
@@ -590,7 +692,7 @@ async def delete_automod_invite_allow(request: Request, guild_id: int, kind: str
         db.remove_automod_invite_allow(guild_id, kind, value)
         db.record_bot_event("automod.invite_allow_remove", guild_id, None, None,
                              f"{kind}={value}", source="dashboard_automod")
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/invites/exempt-channels/add")
@@ -600,7 +702,7 @@ async def add_automod_invite_exempt_channel(request: Request, guild_id: int, cha
     if not validate_channel(guild_id, channel_id, ("text", "news")):
         return RedirectResponse(f"/guild/{guild_id}/automod?error=channel", status_code=303)
     db.add_automod_invite_exempt_channel(guild_id, channel_id)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/invites/exempt-channels/delete")
@@ -608,7 +710,7 @@ async def delete_automod_invite_exempt_channel(request: Request, guild_id: int, 
     if (r := await require_auth(request)):
         return r
     db.remove_automod_invite_exempt_channel(guild_id, channel_id)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/gifs")
@@ -616,7 +718,7 @@ async def save_automod_gifs(request: Request, guild_id: int, block_gifs: str = F
     if (r := await require_auth(request)):
         return r
     db.set_automod_block_gifs(guild_id, block_gifs == "on")
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/gif-allowlist/add")
@@ -625,7 +727,7 @@ async def add_automod_gif_allowlist(request: Request, guild_id: int, identifier:
         return r
     try: db.add_automod_gif_allowlist(guild_id, identifier)
     except ValueError: return RedirectResponse(f"/guild/{guild_id}/automod?error=gif", status_code=303)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/gif-allowlist/delete")
@@ -633,7 +735,7 @@ async def delete_automod_gif_allowlist(request: Request, guild_id: int, identifi
     if (r := await require_auth(request)): return r
     try: db.remove_automod_gif_allowlist(guild_id, identifier)
     except ValueError: pass
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/gif-blocklist/add")
@@ -641,7 +743,7 @@ async def add_automod_gif_blocklist(request: Request, guild_id: int, identifier:
     if (r := await require_auth(request)): return r
     try: db.add_automod_gif_blocklist(guild_id, identifier)
     except ValueError: return RedirectResponse(f"/guild/{guild_id}/automod?error=gif", status_code=303)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/gif-blocklist/delete")
@@ -649,7 +751,7 @@ async def delete_automod_gif_blocklist(request: Request, guild_id: int, identifi
     if (r := await require_auth(request)): return r
     try: db.remove_automod_gif_blocklist(guild_id, identifier)
     except ValueError: pass
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/words")
@@ -657,7 +759,7 @@ async def save_automod_words(request: Request, guild_id: int, words: str = Form(
     if (r := await require_auth(request)):
         return r
     db.set_automod_words(guild_id, words.split(","))
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/fuzzy-words")
@@ -665,7 +767,7 @@ async def save_automod_fuzzy_words(request: Request, guild_id: int, fuzzy_words:
     if (r := await require_auth(request)):
         return r
     db.set_automod_fuzzy_words(guild_id, fuzzy_words == "on")
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/queue-fuzzy")
@@ -673,7 +775,7 @@ async def save_automod_queue_fuzzy(request: Request, guild_id: int, queue_fuzzy_
     if (r := await require_auth(request)):
         return r
     db.set_automod_queue_fuzzy(guild_id, queue_fuzzy_matches == "on")
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/caps")
@@ -683,7 +785,7 @@ async def save_automod_caps(request: Request, guild_id: int, percent: int = Form
     if not 1 <= percent <= 100 or not 1 <= min_len <= 10_000:
         return RedirectResponse(f"/guild/{guild_id}/automod?error=invalid", status_code=303)
     db.set_automod_caps(guild_id, percent, min_len)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/mentions")
@@ -693,7 +795,7 @@ async def save_automod_mentions(request: Request, guild_id: int, threshold: int 
     if not 0 <= threshold <= 100:
         return RedirectResponse(f"/guild/{guild_id}/automod?error=invalid", status_code=303)
     db.set_automod_mentions(guild_id, threshold)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/spam")
@@ -703,7 +805,7 @@ async def save_automod_spam(request: Request, guild_id: int, count: int = Form(.
     if not 0 <= count <= 1000 or not 1 <= window_seconds <= 86400:
         return RedirectResponse(f"/guild/{guild_id}/automod?error=invalid", status_code=303)
     db.set_automod_spam(guild_id, count, window_seconds)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/duplicates")
@@ -713,7 +815,7 @@ async def save_automod_duplicates(request: Request, guild_id: int, count: int = 
     if not 0 <= count <= 1000 or not 1 <= window_seconds <= 86400:
         return RedirectResponse(f"/guild/{guild_id}/automod?error=invalid", status_code=303)
     db.set_automod_duplicates(guild_id, count, window_seconds)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/escalation")
@@ -724,7 +826,7 @@ async def save_automod_escalation(request: Request, guild_id: int, window_second
     if not 0 <= window_seconds <= 604800:
         return RedirectResponse(f"/guild/{guild_id}/automod?error=invalid", status_code=303)
     db.set_automod_violation_window(guild_id, window_seconds)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/escalation/add")
@@ -751,7 +853,7 @@ async def add_automod_escalation_tier(
             return RedirectResponse(f"/guild/{guild_id}/automod?error=invalid", status_code=303)
 
     db.set_automod_escalation_tier(guild_id, threshold, action, duration_seconds)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/escalation/delete")
@@ -759,7 +861,7 @@ async def delete_automod_escalation_tier(request: Request, guild_id: int, tier_i
     if (r := await require_auth(request)):
         return r
     db.remove_automod_escalation_tier(guild_id, tier_id)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/exempt-roles/add")
@@ -769,7 +871,7 @@ async def add_automod_exempt_role(request: Request, guild_id: int, role_id: int 
     if not validate_role(guild_id, role_id):
         return RedirectResponse(f"/guild/{guild_id}/automod?error=role", status_code=303)
     db.add_automod_exempt_role(guild_id, role_id)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/automod/exempt-roles/delete")
@@ -777,7 +879,7 @@ async def delete_automod_exempt_role(request: Request, guild_id: int, role_id: i
     if (r := await require_auth(request)):
         return r
     db.remove_automod_exempt_role(guild_id, role_id)
-    return RedirectResponse(f"/guild/{guild_id}/automod", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/automod?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/verification")
@@ -811,6 +913,8 @@ async def save_verification(
         return RedirectResponse(f"/guild/{guild_id}/verification?error=channel", status_code=303)
     if not validate_role(guild_id, role_id):
         return RedirectResponse(f"/guild/{guild_id}/verification?error=role", status_code=303)
+    if role_id in auto_grant_role_problems(guild_id):
+        return RedirectResponse(f"/guild/{guild_id}/verification?error=roleperm", status_code=303)
     message = message.strip()[:1000] or "Click the button below to verify and unlock the rest of the server."
     db.set_verification_config(guild_id, enabled == "on", channel_id, role_id, message)
     if enabled == "on":
@@ -872,7 +976,7 @@ async def modmail_unblock_route(request: Request, guild_id: int, user_id: int = 
     if (r := await require_auth(request)):
         return r
     db.unblock_modmail_user(guild_id, user_id)
-    return RedirectResponse(f"/guild/{guild_id}/modmail", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/modmail?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/rules")
@@ -894,7 +998,7 @@ async def add_rule_route(request: Request, guild_id: int, text: str = Form(...))
     if not text or len(text) > 500:
         return RedirectResponse(f"/guild/{guild_id}/rules?error=invalid", status_code=303)
     db.add_rule(guild_id, text)
-    return RedirectResponse(f"/guild/{guild_id}/rules", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/rules?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/rules/delete")
@@ -902,7 +1006,7 @@ async def delete_rule_route(request: Request, guild_id: int, rule_id: int = Form
     if (r := await require_auth(request)):
         return r
     db.delete_rule(guild_id, rule_id)
-    return RedirectResponse(f"/guild/{guild_id}/rules", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/rules?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/reports")
@@ -943,7 +1047,7 @@ async def set_report_status_route(request: Request, guild_id: int, report_id: in
     if status != "reviewing":
         return RedirectResponse(f"/guild/{guild_id}/reports?error=invalid", status_code=303)
     db.set_report_status(guild_id, report_id, status)
-    return RedirectResponse(f"/guild/{guild_id}/reports", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/reports?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/reports/dismiss")
@@ -951,7 +1055,7 @@ async def dismiss_report_route(request: Request, guild_id: int, report_id: int =
     if (r := await require_auth(request)):
         return r
     db.close_report(guild_id, report_id, "dismissed", 0, note.strip()[:500] or None)
-    return RedirectResponse(f"/guild/{guild_id}/reports", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/reports?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/reports/resolve")
@@ -973,14 +1077,15 @@ async def resolve_report_route(
         # staff_action_counts like any other warning - not a parallel
         # record that could drift out of sync with the real one.
         reason = note or report["reason"]
-        linked_warn_id = db.add_warn(guild_id, report["target_user_id"], 0, reason, int(time.time()))
-        queue_warn_escalation_if_due(guild_id, report["target_user_id"], reason)
+        requester = _requester_id(request)
+        linked_warn_id = db.add_warn(guild_id, report["target_user_id"], requester or 0, reason, int(time.time()))
+        queue_warn_escalation_if_due(guild_id, report["target_user_id"], reason, requested_by=requester)
         # queue_warn_escalation_if_due may have queued a mod action (mute/
         # timeout/kick/ban/tempban) onto dashboard_mod_actions - wake the bot
         # the same way add_warn_route does, so it isn't left to the next poll.
         await _wake("mod_action")
     db.close_report(guild_id, report_id, "resolved", 0, note or None, linked_warn_id)
-    return RedirectResponse(f"/guild/{guild_id}/reports", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/reports?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/reports/channel")
@@ -989,12 +1094,12 @@ async def set_report_channel_route(request: Request, guild_id: int, channel_id: 
         return r
     if not channel_id.strip():
         db.set_report_channel(guild_id, None)
-        return RedirectResponse(f"/guild/{guild_id}/reports", status_code=303)
+        return RedirectResponse(f"/guild/{guild_id}/reports?flash=saved", status_code=303)
     cid = int(channel_id)
     if not validate_channel(guild_id, cid, ("text",)):
         return RedirectResponse(f"/guild/{guild_id}/reports?error=channel", status_code=303)
     db.set_report_channel(guild_id, cid)
-    return RedirectResponse(f"/guild/{guild_id}/reports", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/reports?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/moderationqueue")
@@ -1025,10 +1130,10 @@ async def moderationqueue_decide_route(request: Request, guild_id: int, review_i
     review = db.get_automod_review(guild_id, review_id)
     if review is None or review["status"] != "pending":
         return RedirectResponse(f"/guild/{guild_id}/moderationqueue?error=notfound", status_code=303)
-    # moderator_id 0 is the dashboard sentinel, same convention as every
-    # other dashboard-attributed action in this codebase.
+    # resolved_by is the signed-in user (0 = development password login).
+    # For "confirm" the bot checks they outrank the member (core/requester.py).
     if decision == "dismiss":
-        db.queue_automod_decision(guild_id, review_id, "dismiss", 0)
+        db.queue_automod_decision(guild_id, review_id, "dismiss", _requester_id(request) or 0)
         await _wake("automod")
         return RedirectResponse(f"/guild/{guild_id}/moderationqueue?dismissqueued={review_id}", status_code=303)
     # Confirming needs to actually apply the escalation ladder, which needs
@@ -1036,7 +1141,7 @@ async def moderationqueue_decide_route(request: Request, guild_id: int, review_i
     # it's queued and the bot's poller applies it (see automod.py's
     # _poll_queue_decisions), same bridge pattern as every other
     # WebUI->Discord action.
-    db.queue_automod_decision(guild_id, review_id, "confirm", 0)
+    db.queue_automod_decision(guild_id, review_id, "confirm", _requester_id(request) or 0)
     await _wake("automod")
     return RedirectResponse(f"/guild/{guild_id}/moderationqueue?confirmqueued={review_id}", status_code=303)
 
@@ -1087,7 +1192,7 @@ async def emergency_lockdown_route(request: Request, guild_id: int, confirm_text
         return RedirectResponse(f"/guild/{guild_id}/emergency?error=confirm", status_code=303)
     # actor 0: no per-admin dashboard login to attribute this to, same
     # sentinel used by every other dashboard-issued action in this codebase.
-    db.queue_emergency_request(guild_id, "lockdown", {"started_by": 0})
+    db.queue_emergency_request(guild_id, "lockdown", {"started_by": _requester_id(request) or 0})
     await _wake("emergency")
     return RedirectResponse(f"/guild/{guild_id}/emergency?queued=lockdown", status_code=303)
 
@@ -1109,7 +1214,7 @@ async def emergency_lock_channel_route(request: Request, guild_id: int, channel_
         return r
     if not validate_channel(guild_id, channel_id, ("text", "news")):
         return RedirectResponse(f"/guild/{guild_id}/emergency?error=channel", status_code=303)
-    db.queue_emergency_request(guild_id, "lock_channel", {"channel_id": channel_id, "started_by": 0})
+    db.queue_emergency_request(guild_id, "lock_channel", {"channel_id": channel_id, "started_by": _requester_id(request) or 0})
     await _wake("emergency")
     return RedirectResponse(f"/guild/{guild_id}/emergency?queued=lock_channel", status_code=303)
 

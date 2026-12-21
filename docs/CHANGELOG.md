@@ -1,5 +1,70 @@
 # Changelog
 
+## Unreleased - safety, reliability and usability pass (2026-12-21)
+
+Details and reasoning: the 2026-12-21 audit and implementation notes.
+
+**Code-review fixes (same pass)**
+- A scheduled event with broken data no longer stops the scheduler (and
+  with it every tempban unban and reminder).
+- `/moderation ban`, `unban`, `timeout` and `untimeout` defer their reply
+  first, so a slow Discord call can't expire the reply after the action
+  already happened.
+- Moderation replies that repeat the reason can no longer ping @everyone or
+  a role.
+- The reaction-role builder accepts number emojis (1️⃣) and still
+  shows an error if the saved form draft is too big for the session cookie.
+- Dashboard reaction roles now apply Discord's rule to the person who asked:
+  they can't hand out a role at or above their own highest role.
+- Goodbye messages are skipped for banned members.
+
+**Security**
+- Dashboard moderation now checks the *person who asked*: their Discord
+  permission and role rank, the same rules as the slash commands. The case
+  record names them. Requests queued before this update are refused.
+- Anti-Nuke: bans and kicks have their own, higher threshold (10 by default)
+  so normal moderation doesn't trip it; moderator roles can be exempted; only
+  the owner can turn it off or exempt people; the dashboard no longer resets
+  Timeout / Strip roles punishments to Ban.
+- Roles with moderation or admin permissions can't be handed out
+  automatically (autorole, verification, reaction roles, sticky roles).
+
+**Reliability**
+- Dashboard warnings now reach escalation tiers when the warning window is
+  "never expires" (it previously counted only the newest warning).
+  Existing servers may see a tier fire on the next dashboard warning.
+- Reaction-role menus, YouTube watches and giveaway endings show their real
+  result (done, partly done with what failed, or why it was refused) instead
+  of "queued". Old requests expire after an hour instead of firing late, and
+  requests interrupted by a restart are marked failed.
+- A banner says when the bot looks offline. Saved settings now confirm with
+  "Saved.". Permission refusals in Discord say which permission is needed
+  instead of "Something went wrong".
+
+**Dashboard**
+- Visual reaction-role builder: pick the channel, emojis and roles, see a
+  preview, get per-row errors; existing menus are grouped by message.
+- Quickstart is a live checklist, with a full bot-permission check.
+- Welcome page: an off switch that keeps your text, a live preview, and a
+  new goodbye message.
+- Confirmations on hard-to-undo actions, names instead of raw IDs on
+  suggestions, readable help text in every theme, and Staff users no longer
+  see settings forms they can't use.
+
+**Discord commands**
+- New: `/moderation ban`, `unban`, `timeout`, `untimeout` (same code as the
+  dashboard; bans, kicks, timeouts and mutes from the dashboard now get case
+  numbers too), and `/help`.
+- Admin-only groups are hidden from members via `default_permissions`. Server
+  admins can change this under Server Settings > Integrations; a Bot Manager
+  role without the Discord permission must be added there to see them.
+- Removed the `!help` prefix command and 46 configuration commands whose
+  settings live on the dashboard (reaction-role menu/remove, AutoMod GIF
+  lists, escalation and invite settings, leveling/counter/Twitch/RSS setup,
+  logging channels, Muted role settings, sticky-role exclusions, voice hub
+  setup, ticket setup, Anti-Nuke tuning, welcome message, counting save
+  settings, YouTube remove). Discord command sync can take up to an hour.
+
 ## 2026-12-16 - relicensed to AGPLv3-or-later
 
 - **License change:** new releases are under the GNU AGPL v3 or later instead

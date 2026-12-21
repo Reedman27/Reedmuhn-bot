@@ -4,7 +4,7 @@
 <h1>Giveaways</h1>
 <p class="hint">Start one with /extras giveaway in Discord.</p>
 
-{% if request.query_params.get('queued') %}<p class="success">Queued - the bot will finish this within about 30 seconds.</p>{% endif %}
+{% set jobs = dashboard_jobs(guild_id, "giveaway_end") %}{% include "_jobs.html" %}
 {% if request.query_params.get('error') == 'giveawaynotfound' %}<p class="error">That giveaway isn't active anymore.</p>{% endif %}
 
 <section class="card">

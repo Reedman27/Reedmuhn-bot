@@ -577,24 +577,32 @@ class ModerationMixin:
     # dashboard is a separate process with no Discord connection, so it
     # queues the request here and the bot process claims and executes it) ----
 
-    def queue_mod_action(self, guild_id: int, user_id: int, action: str, duration_seconds: int | None, reason: str) -> int:
+    def queue_mod_action(self, guild_id: int, user_id: int, action: str, duration_seconds: int | None, reason: str,
+                         requested_by: int | None = None, source: str = "dashboard") -> int:
+        """Queue a moderation action for the bot. ``requested_by`` is the
+        dashboard user's Discord ID; the bot re-checks that person's
+        permission and role position before acting (core/requester.py)."""
         cur = self.conn.execute(
             """INSERT INTO dashboard_mod_actions
-               (guild_id, user_id, action, duration_seconds, reason, status, created_at)
-               VALUES (?, ?, ?, ?, ?, 'queued', ?)""",
-            (guild_id, user_id, action, duration_seconds, reason, int(time.time())),
+               (guild_id, user_id, action, duration_seconds, reason, status, created_at, requested_by, source)
+               VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)""",
+            (guild_id, user_id, action, duration_seconds, reason, int(time.time()), requested_by, source),
         )
         self.conn.commit()
         return int(cur.lastrowid)
 
-    def claim_mod_actions(self, limit: int = 10) -> list[tuple[int, int, int, str, int | None, str]]:
+    def claim_mod_actions(self, limit: int = 10) -> list[tuple]:
+        """Rows of (id, guild_id, user_id, action, duration_seconds, reason,
+        requested_by, source), marked 'processing'."""
         limit = max(1, min(int(limit), 100))
+        self.expire_stale_requests()
         self.conn.execute("BEGIN IMMEDIATE")
         try:
             # retry_at gates re-queued actions so a transient Discord failure
             # backs off instead of spinning on the next poll.
             rows = self.conn.execute(
-                "SELECT id, guild_id, user_id, action, duration_seconds, reason FROM dashboard_mod_actions "
+                "SELECT id, guild_id, user_id, action, duration_seconds, reason, requested_by, COALESCE(source, 'dashboard') "
+                "FROM dashboard_mod_actions "
                 "WHERE status = 'queued' AND COALESCE(retry_at, 0) <= ? ORDER BY id LIMIT ?",
                 (int(time.time()), limit),
             ).fetchall()
@@ -633,7 +641,7 @@ class ModerationMixin:
 
     def recent_mod_actions(self, guild_id: int, limit: int = 20):
         return self.conn.execute(
-            """SELECT id, user_id, action, duration_seconds, reason, status, created_at, completed_at, error
+            """SELECT id, user_id, action, duration_seconds, reason, status, created_at, completed_at, error, requested_by
                FROM dashboard_mod_actions WHERE guild_id=? ORDER BY id DESC LIMIT ?""",
             (guild_id, limit),
         ).fetchall()
@@ -657,6 +665,7 @@ class ModerationMixin:
 
     def claim_emergency_requests(self, limit: int = 5) -> list[tuple[int, int, str, str]]:
         limit = max(1, min(int(limit), 50))
+        self.expire_stale_requests()
         self.conn.execute("BEGIN IMMEDIATE")
         try:
             rows = self.conn.execute(
@@ -675,10 +684,14 @@ class ModerationMixin:
         except Exception:
             self.conn.rollback()
             raise
-    def complete_emergency_request(self, request_id: int, error: str | None = None, result: dict | None = None) -> None:
+    def complete_emergency_request(self, request_id: int, error: str | None = None, result: dict | None = None,
+                                   partial: str | None = None) -> None:
+        """status: 'failed' (error), 'partial' (some items failed; ``partial``
+        explains), or 'completed'."""
+        status = "failed" if error else ("partial" if partial else "completed")
         self.conn.execute(
             "UPDATE dashboard_emergency_requests SET status=?, completed_at=?, error=?, result=? WHERE id=?",
-            ('failed' if error else 'completed', int(time.time()), error, json.dumps(result) if result else None, request_id),
+            (status, int(time.time()), error or partial, json.dumps(result) if result else None, request_id),
         )
         self.conn.commit()
 
@@ -800,6 +813,7 @@ class ModerationMixin:
     _ANTINUKE_COLUMNS = (
         "guild_id", "enabled", "auto_recovery", "default_punishment",
         "log_channel_id", "threshold", "window_seconds", "watched_actions",
+        "member_action_threshold",
     )
 
     def get_antinuke_config(self, guild_id: int) -> dict:
@@ -856,6 +870,31 @@ class ModerationMixin:
         self.conn.execute(
             "UPDATE antinuke_config SET threshold = ?, window_seconds = ? WHERE guild_id = ?",
             (threshold, window_seconds, guild_id),
+        )
+        self.conn.commit()
+
+    def set_antinuke_member_action_threshold(self, guild_id: int, threshold: int) -> None:
+        """How many bans (or kicks) by one person within the window trigger
+        Anti-Nuke. Separate from ``threshold`` because moderators legitimately
+        ban several raiders at once."""
+        self.get_antinuke_config(guild_id)
+        self.conn.execute(
+            "UPDATE antinuke_config SET member_action_threshold = ? WHERE guild_id = ?",
+            (int(threshold), guild_id),
+        )
+        self.conn.commit()
+
+    def list_antinuke_mod_roles(self, guild_id: int) -> list[int]:
+        cur = self.conn.execute("SELECT role_id FROM antinuke_mod_roles WHERE guild_id = ?", (guild_id,))
+        return [row[0] for row in cur.fetchall()]
+
+    def set_antinuke_mod_roles(self, guild_id: int, role_ids: list[int], added_by: int | None = None) -> None:
+        """Replace the moderator-role list (bans/kicks by these roles are not counted)."""
+        now = int(time.time())
+        self.conn.execute("DELETE FROM antinuke_mod_roles WHERE guild_id = ?", (guild_id,))
+        self.conn.executemany(
+            "INSERT OR IGNORE INTO antinuke_mod_roles (guild_id, role_id, added_by, created_at) VALUES (?, ?, ?, ?)",
+            [(guild_id, int(rid), added_by, now) for rid in role_ids],
         )
         self.conn.commit()
 

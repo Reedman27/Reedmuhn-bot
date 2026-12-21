@@ -92,11 +92,12 @@
     <tr>
         <td>{{ r.created_at }}</td>
         <td>{{ r.action.replace('_', ' ') }}</td>
-        <td>{{ r.status }}</td>
+        {% set labels = {"queued": "Waiting for the bot", "processing": "In progress", "completed": "Done", "partial": "Partly done", "failed": "Failed"} %}
+        <td><span class="job-status job-{{ r.status }}">{{ labels.get(r.status, r.status) }}</span></td>
         <td>
-            {% if r.error %}<span class="error">{{ r.error }}</span>
-            {% elif r.result %}{% for k, v in r.result.items() %}{{ k }}: {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}
-            {% else %}-{% endif %}
+            {% if r.error %}<span class="error">{{ r.error }}</span>{% if r.result %}<br>{% endif %}{% endif %}
+            {% if r.result %}{% for k, v in r.result.items() if k != "error" %}{{ k.replace('_', ' ') }}: {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}
+            {% elif not r.error %}-{% endif %}
         </td>
     </tr>
     {% endfor %}</tbody></table>

@@ -89,6 +89,36 @@ class SchemaMixin:
             self.conn.execute("PRAGMA user_version = 1")
 
         self.conn.execute(
+            # Single row (id = 1) the bot updates while it's connected to
+            # Discord, so the dashboard (a separate process) can say "the bot
+            # is offline" instead of letting queued actions wait silently.
+            """CREATE TABLE IF NOT EXISTS bot_heartbeat (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                last_seen INTEGER NOT NULL
+            )"""
+        )
+        self.conn.execute(
+            # One row per dashboard request that runs through the scheduler
+            # (reaction roles, YouTube, giveaways...). scheduled_events rows
+            # are deleted once handled, so this is where the dashboard reads
+            # what actually happened. status: queued, retrying, completed,
+            # partial, failed. See core/scheduler.py JobRefused.
+            """CREATE TABLE IF NOT EXISTS dashboard_jobs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'queued',
+                detail TEXT,
+                requested_by INTEGER,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_dashboard_jobs_guild_kind ON dashboard_jobs (guild_id, kind, id)"
+        )
+        self.conn.execute(
             """CREATE TABLE IF NOT EXISTS scheduled_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 event_name TEXT NOT NULL,
@@ -199,6 +229,10 @@ class SchemaMixin:
             self.conn.execute("ALTER TABLE guild_config ADD COLUMN tempnick_mode TEXT NOT NULL DEFAULT 'everyone'")
         if "welcome_card_enabled" not in cols:
             self.conn.execute("ALTER TABLE guild_config ADD COLUMN welcome_card_enabled INTEGER NOT NULL DEFAULT 0")
+        if "goodbye_channel_id" not in cols:
+            self.conn.execute("ALTER TABLE guild_config ADD COLUMN goodbye_channel_id INTEGER")
+        if "goodbye_message" not in cols:
+            self.conn.execute("ALTER TABLE guild_config ADD COLUMN goodbye_message TEXT")
         if "muted_role_id" not in cols:
             self.conn.execute("ALTER TABLE guild_config ADD COLUMN muted_role_id INTEGER")
         if "muted_deny_send_messages" not in cols:
@@ -1237,6 +1271,25 @@ class SchemaMixin:
                 PRIMARY KEY (guild_id, user_id)
             )"""
         )
+        antinuke_cols = {row[1] for row in self.conn.execute("PRAGMA table_info(antinuke_config)")}
+        if "member_action_threshold" not in antinuke_cols:
+            # Bans and kicks get their own, higher threshold: moderators
+            # legitimately ban several raiders in a few seconds, while three
+            # channel deletions in ten seconds almost never happen by accident.
+            self.conn.execute(
+                "ALTER TABLE antinuke_config ADD COLUMN member_action_threshold INTEGER NOT NULL DEFAULT 10"
+            )
+        self.conn.execute(
+            # Bans/kicks by members holding one of these roles are not
+            # counted. Channel/role deletes, webhooks and bot adds still are.
+            """CREATE TABLE IF NOT EXISTS antinuke_mod_roles (
+                guild_id INTEGER NOT NULL,
+                role_id INTEGER NOT NULL,
+                added_by INTEGER,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (guild_id, role_id)
+            )"""
+        )
         self.conn.execute(
             """CREATE TABLE IF NOT EXISTS antinuke_incidents (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1346,6 +1399,17 @@ class SchemaMixin:
             self.conn.execute("ALTER TABLE dashboard_mod_actions ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
         if "retry_at" not in mod_action_cols:
             self.conn.execute("ALTER TABLE dashboard_mod_actions ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0")
+        # Who asked (core/requester.py). NULL = queued before this existed,
+        # which the bot refuses; 0 = the development password login.
+        # source: 'dashboard' (a person chose the action) or 'escalation'
+        # (an AutoMod escalation tier triggered by a dashboard warning).
+        if "requested_by" not in mod_action_cols:
+            self.conn.execute("ALTER TABLE dashboard_mod_actions ADD COLUMN requested_by INTEGER")
+        if "source" not in mod_action_cols:
+            self.conn.execute("ALTER TABLE dashboard_mod_actions ADD COLUMN source TEXT NOT NULL DEFAULT 'dashboard'")
+        purge_cols_now = {row[1] for row in self.conn.execute("PRAGMA table_info(dashboard_purge_requests)")}
+        if "requested_by" not in purge_cols_now:
+            self.conn.execute("ALTER TABLE dashboard_purge_requests ADD COLUMN requested_by INTEGER")
         self._ensure_one_open_ticket_index()
         # Same table the bot process's voicelink.SQLiteMusicDB writes to
         # (schema kept identical on purpose - see get_music_settings below).

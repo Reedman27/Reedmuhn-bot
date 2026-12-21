@@ -7,6 +7,11 @@ import re
 from discord import app_commands as _app_commands
 
 
+class PermissionDenied(_app_commands.CheckFailure):
+    """A permission gate said no. ``str(error)`` is a sentence for the user;
+    bot.py's error handler shows it instead of "Something went wrong"."""
+
+
 def manager_or_permission(permission: str):
     """Allow a Discord administrator, a configured Bot Manager role, or the
     command's normal Discord permission. The role is configured per guild in
@@ -16,16 +21,21 @@ def manager_or_permission(permission: str):
 
     @app_commands.check
     async def predicate(interaction):
+        from core.requester import has_bot_permission, permission_label
+
         member = interaction.user
         if interaction.guild is None or member is None:
-            return False
+            raise PermissionDenied("This command only works in a server.")
         if getattr(member.guild_permissions, "administrator", False):
             return True
         if getattr(member.guild_permissions, permission, False):
             return True
-        configured = set(interaction.client.db.list_bot_manager_roles(interaction.guild.id))
-        return bool(configured.intersection(getattr(member, "_roles", []))) or any(
-            role.id in configured for role in getattr(member, "roles", [])
+        # Same rule the bot applies to dashboard-queued actions (core/requester.py).
+        if has_bot_permission(member, permission, interaction.client.db.list_bot_manager_roles(interaction.guild.id)):
+            return True
+        raise PermissionDenied(
+            f"You need the **{permission_label(permission)}** permission (or one of this server's Bot Manager roles) "
+            "to use this command."
         )
 
     return predicate
@@ -43,10 +53,12 @@ def owner_or_administrator():
     async def predicate(interaction):
         member = interaction.user
         if interaction.guild is None or member is None:
-            return False
+            raise PermissionDenied("This command only works in a server.")
         if interaction.guild.owner_id == member.id:
             return True
-        return getattr(member.guild_permissions, "administrator", False)
+        if getattr(member.guild_permissions, "administrator", False):
+            return True
+        raise PermissionDenied("Only the server owner or someone with **Administrator** can use this command.")
 
     return predicate
 

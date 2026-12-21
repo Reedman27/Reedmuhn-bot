@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -18,6 +17,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from main import *  # noqa: F401,F403 - shares app/db/templates/helpers with main.py
 from main import (  # noqa: F401 - names a bare `import *` doesn't re-export
+    _requester_id,
     _allowed_origins,
     _check_confirm_phrase,
     _client_ip,
@@ -83,11 +83,12 @@ async def add_youtube_watch(request: Request, guild_id: int, channel: str = Form
     # - it queues the raw input instead, and the bot (which already polls
     # YouTube on a timer) resolves and stores it on its next scheduler
     # tick. See scheduler._handle_add_youtube_watch.
-    db.insert_scheduled_event(
-        "add_youtube_watch", guild_id, int(time.time()),
-        {"channel": channel, "announce_channel_id": announce_channel_id},
+    job_id = db.queue_dashboard_job(
+        "add_youtube_watch", guild_id, "youtube_watch", f"Watch {channel[:120]}",
+        {"channel": channel, "announce_channel_id": announce_channel_id}, requested_by=_requester_id(request),
     )
-    return RedirectResponse(f"/guild/{guild_id}/youtube?queued=1", status_code=303)
+    await _wake("scheduler")
+    return RedirectResponse(f"/guild/{guild_id}/youtube?job={job_id}", status_code=303)
 
 
 @app.post("/guild/{guild_id}/youtube/delete")
@@ -95,7 +96,7 @@ async def delete_youtube_watch(request: Request, guild_id: int, yt_channel_id: s
     if (r := await require_auth(request)):
         return r
     db.remove_youtube_watch(guild_id, yt_channel_id)
-    return RedirectResponse(f"/guild/{guild_id}/youtube", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/youtube?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/youtube/settings")

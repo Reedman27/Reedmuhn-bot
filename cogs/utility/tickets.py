@@ -106,15 +106,6 @@ class Tickets(commands.Cog, name="Tickets"):
 
     ticket = app_commands.Group(name="ticket", description="Support tickets")
 
-    @ticket.command(name="setup", description="Configure where ticket channels are created and who can see them")
-    @app_commands.describe(category="Category tickets are created under", support_role="Role that can see and manage tickets")
-    @manager_or_permission("manage_guild")
-    async def setuptickets(self, interaction: discord.Interaction, category: discord.CategoryChannel, support_role: discord.Role):
-        self.bot.db.set_ticket_config(interaction.guild.id, category.id, support_role.id)
-        await interaction.response.send_message(
-            f"Tickets will now open under **{category.name}**, visible to {support_role.mention} and whoever opened them."
-        )
-
     @ticket.command(name="setpanel", description="Post (or move/update) the 'Open a Ticket' button in a channel")
     @app_commands.describe(channel="Where to post the panel", title="Embed title", description="Embed body text")
     @manager_or_permission("manage_guild")
@@ -129,25 +120,6 @@ class Tickets(commands.Cog, name="Tickets"):
             await interaction.followup.send(f"Saved, but couldn't post the panel: {error}", ephemeral=True)
         else:
             await interaction.followup.send(f"Ticket panel is up in {channel.mention}.", ephemeral=True)
-
-    @ticket.command(name="deleteonclose", description="Choose whether closing a ticket deletes its channel")
-    @app_commands.describe(
-        enabled="If on, closing a ticket deletes the channel instead of just locking it",
-        delay="Seconds to wait after closing before deleting (gives everyone a moment to see it closed)",
-    )
-    @manager_or_permission("manage_guild")
-    async def ticketdeleteonclose(
-        self, interaction: discord.Interaction, enabled: bool, delay: app_commands.Range[int, 3, 300] = 10
-    ):
-        self.bot.db.set_ticket_delete_on_close(interaction.guild.id, enabled, delay)
-        if enabled:
-            await interaction.response.send_message(
-                f"Closing a ticket will now delete its channel **{delay}s** after it's closed."
-            )
-        else:
-            await interaction.response.send_message(
-                "Closing a ticket will now just lock and rename the channel, same as before - it won't be deleted."
-            )
 
     @ticket.command(name="open", description="Open a private support ticket")
     @app_commands.describe(subject="What's this about?")

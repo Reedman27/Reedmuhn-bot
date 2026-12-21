@@ -143,6 +143,7 @@ FEATURES = FeatureStore([
     Feature("say", "cogs.utility.say", "Owner/Administrator command to post a message as the bot.", "utility"),
     Feature("modmail", "cogs.moderation.modmail", "DM-based modmail threads with staff.", "moderation"),
     Feature("ping", "cogs.utility.ping", "Basic latency check command.", "utility"),
+    Feature("help", "cogs.utility.help", "/help: lists the commands you can use, grouped, built from the live command tree.", "utility"),
     Feature("source", "cogs.utility.source", "/source: link to the source code and license (AGPLv3 section 13).", "utility"),
     Feature("extras", "cogs.fun.extras", "XP/leveling, economy, giveaways, live counters, Twitch/RSS notifications.", "fun"),
 ])
@@ -170,7 +171,11 @@ class _NullMusicIPC:
 
 class MyBot(commands.Bot):
     def __init__(self):
-        super().__init__(command_prefix="!", intents=intents)
+        # help_command=None: discord.py otherwise installs a "!help" prefix
+        # command that lists nothing useful (every command here is a slash
+        # command) and clashes with any custom command named !help. /help
+        # (cogs/utility/help.py) replaces it.
+        super().__init__(command_prefix="!", intents=intents, help_command=None)
         db_path = os.environ.get("DB_PATH", "data/bot.db")
         configure_persistent_logging(db_path)
         self.db = Db(db_path)
@@ -196,6 +201,9 @@ class MyBot(commands.Bot):
         self.loop_restarts: dict = {}
         self.boot_report = BootReport()
         self._boot_report_posted = False
+
+    async def _wake_scheduler(self) -> None:
+        scheduler.wake()
 
     def register_webui_wake(self, topic: str, handler) -> None:
         """Register a one-shot poll handler for WebUI -> bot wakeups."""
@@ -312,6 +320,9 @@ class MyBot(commands.Bot):
     async def setup_hook(self):
         await self.redis.connect()
         self.db.record_bot_event("bot.startup", None, None, None, "process starting")
+        interrupted = self.db.fail_interrupted_requests()
+        if interrupted:
+            logger.warning("marked %s dashboard request(s) interrupted by the last shutdown as failed", interrupted)
         self.boot_report = await self._load_all_cogs()
 
         # Always start the wake listener. The listener itself reconnects when
@@ -376,6 +387,9 @@ class MyBot(commands.Bot):
 
         self.tree.on_error = self.on_app_command_error
         self._scheduler_task = self.loop.create_task(scheduler.run_loop(self, self.db), name="scheduler")
+        # Dashboard jobs (reaction roles, YouTube, giveaways) run through the
+        # scheduler; the dashboard wakes it so they don't wait for the 30 s tick.
+        self.register_webui_wake("scheduler", self._wake_scheduler)
         self._heartbeat_task = self.loop.create_task(self._heartbeat_loop(), name="healthcheck-heartbeat")
 
     async def _heartbeat_loop(self):
@@ -397,6 +411,10 @@ class MyBot(commands.Bot):
                             fh.write(str(int(time.time())))
                     except OSError:
                         pass
+                    try:
+                        self.db.touch_bot_heartbeat()  # the dashboard's "bot online" check
+                    except Exception:
+                        logger.warning("could not record the bot heartbeat in the database", exc_info=True)
                 self.revive_failed_loops()
             except Exception:
                 # This loop is what keeps the healthcheck and the watchdog fed,
@@ -545,8 +563,17 @@ class MyBot(commands.Bot):
             content = f"You need the **{perms}** permission to do that."
         elif isinstance(error, utils.CommandDisabledError):
             content = "That command is disabled in this server."
+        elif isinstance(error, utils.PermissionDenied):
+            content = str(error)
+        elif isinstance(error, discord.app_commands.NoPrivateMessage):
+            content = "This command only works in a server."
+        elif isinstance(error, discord.app_commands.BotMissingPermissions):
+            perms = ", ".join(p.replace("_", " ") for p in error.missing_permissions)
+            content = f"I'm missing the **{perms}** permission here. Ask an admin to check my role."
         elif isinstance(error, discord.app_commands.CommandOnCooldown):
             content = f"Slow down - try that again in {error.retry_after:.1f}s."
+        elif isinstance(error, discord.app_commands.CheckFailure):
+            content = "You can't use this command here."
         else:
             if getattr(error, "__traceback__", None) is not None:
                 logger.error(
@@ -573,6 +600,8 @@ class MyBot(commands.Bot):
             correlation_id=f"cmd_{interaction.id}",
         )
 
+        if interaction.extras.get("error_reply_sent"):
+            return  # a cog's own error handler already answered (e.g. music)
         try:
             if interaction.response.is_done():
                 await interaction.followup.send(content, ephemeral=True)

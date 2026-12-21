@@ -4,6 +4,7 @@
 <h1>📬 Modmail</h1>
 <p class="muted">Members DM the bot directly instead of using the Tickets panel - the bot opens a private channel here for staff, relays their message in, and forwards staff replies back as DMs.</p>
 
+{% if request.state.guild_level|default('full') != 'staff' %}
 <section class="card">
     <h2>Settings</h2>
     {% if request.query_params.get("saved") %}<p class="success">Saved.</p>{% endif %}
@@ -16,6 +17,7 @@
         <button type="submit">Save</button>
     </form>
 </section>
+{% endif %}{# settings above are full-access only; the server enforces it too #}
 
 <section class="card">
     <h2>Threads</h2>

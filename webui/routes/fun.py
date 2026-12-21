@@ -18,6 +18,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from main import *  # noqa: F401,F403 - shares app/db/templates/helpers with main.py
 from main import (  # noqa: F401 - names a bare `import *` doesn't re-export
+    _requester_id,
     _allowed_origins,
     _check_confirm_phrase,
     _client_ip,
@@ -91,7 +92,7 @@ async def delete_extras_counter(request: Request, guild_id: int, kind: str = For
     if (r := await require_auth(request)):
         return r
     db.delete_extras_counter(guild_id, kind)
-    return RedirectResponse(f"/guild/{guild_id}/counters", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/counters?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/twitch")
@@ -127,7 +128,7 @@ async def delete_extras_twitch(request: Request, guild_id: int, username: str = 
     if (r := await require_auth(request)):
         return r
     db.delete_extras_twitch(guild_id, username)
-    return RedirectResponse(f"/guild/{guild_id}/twitch", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/twitch?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/feeds")
@@ -163,7 +164,7 @@ async def delete_extras_feed(request: Request, guild_id: int, url: str = Form(..
     if (r := await require_auth(request)):
         return r
     db.delete_extras_feed(guild_id, url)
-    return RedirectResponse(f"/guild/{guild_id}/feeds", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/feeds?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/giveaways")
@@ -189,8 +190,10 @@ async def end_extras_giveaway(request: Request, guild_id: int, message_id: int =
     # The dashboard has no live Discord connection - queue it for the bot
     # process to pick up on its next scheduler tick (same mechanism as
     # poll close / youtube watch add; see scheduler._handle_end_giveaway).
-    db.insert_scheduled_event("end_giveaway", guild_id, int(time.time()), {"message_id": message_id})
-    return RedirectResponse(f"/guild/{guild_id}/giveaways?queued=1", status_code=303)
+    job_id = db.queue_dashboard_job("end_giveaway", guild_id, "giveaway_end", f"End giveaway {message_id}",
+                                    {"message_id": message_id}, requested_by=_requester_id(request))
+    await _wake("scheduler")
+    return RedirectResponse(f"/guild/{guild_id}/giveaways?job={job_id}", status_code=303)
 
 
 @app.get("/guild/{guild_id}/leveling")
@@ -266,7 +269,7 @@ async def delete_extras_level_role(request: Request, guild_id: int, level: int =
     if (r := await require_auth(request)):
         return r
     db.remove_extras_level_role(guild_id, level)
-    return RedirectResponse(f"/guild/{guild_id}/leveling", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/leveling?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/leveling/noxp/add")
@@ -284,7 +287,7 @@ async def delete_extras_noxp_channel_route(request: Request, guild_id: int, chan
     if (r := await require_auth(request)):
         return r
     db.remove_extras_noxp_channel(guild_id, channel_id)
-    return RedirectResponse(f"/guild/{guild_id}/leveling", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/leveling?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/leveling/boost/add")
@@ -302,7 +305,7 @@ async def delete_extras_boost_role_route(request: Request, guild_id: int, role_i
     if (r := await require_auth(request)):
         return r
     db.remove_extras_xp_boost_role(guild_id, role_id)
-    return RedirectResponse(f"/guild/{guild_id}/leveling", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/leveling?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/economy")

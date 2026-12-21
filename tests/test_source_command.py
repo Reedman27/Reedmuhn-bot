@@ -33,7 +33,12 @@ def test_own_python_files_carry_the_spdx_header():
     mit_derived = {ROOT / "cogs" / "music" / "music.py"}
     missing = []
     for path in ROOT.rglob("*.py"):
-        if ".git" in path.parts or "voicelink" in path.parts or path in mit_derived:
+        rel_parts = path.relative_to(ROOT).parts
+        # Skip third-party code: a local virtualenv (CONTRIBUTING.md suggests
+        # one at .venv/) and any other hidden directory such as .git.
+        if any(p.startswith(".") or p in {"venv", "site-packages"} for p in rel_parts[:-1]):
+            continue
+        if "voicelink" in rel_parts or path in mit_derived:
             continue
         if "AGPL-3.0-or-later" not in path.read_text(encoding="utf-8")[:300]:
             missing.append(str(path.relative_to(ROOT)))

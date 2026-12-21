@@ -72,4 +72,4 @@ async def music_save(
         guild_id, volume=volume, dj=dj_id,
         **{"24/7": always_on == "on"}, self_deaf=(self_deaf == "on"),
     )
-    return RedirectResponse(f"/guild/{guild_id}/music", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/music?flash=saved", status_code=303)

@@ -6,7 +6,7 @@ violations, and escalating through a configurable ladder of punishments
 (warn, mute role, timeout, kick, ban, temp ban) once someone racks up
 enough warnings in a rolling window. The ladder itself - how many warnings
 and what happens at each step - is fully configurable per guild from the
-WebUI (or /automod escalation), not hardcoded here.
+dashboard's AutoMod page, not hardcoded here.
 """
 import datetime
 import logging
@@ -27,6 +27,7 @@ from core.automod_checks import (
     find_invite_codes,
     sliding_window_count,
 )
+from core.requester import check_requester
 from core.utils import format_duration
 
 logger = logging.getLogger("automod")
@@ -130,6 +131,19 @@ class AutoMod(commands.Cog):
         review = self.bot.db.get_automod_review(guild_id, review_id)
         if review is None or review["status"] != "pending":
             return  # already resolved from Discord's side in the meantime
+        if decision == "confirm":
+            # Confirming applies the escalation ladder (up to a ban), so the
+            # person who clicked must outrank the member, like any other
+            # dashboard moderation (core/requester.py). Refused confirmations
+            # leave the review pending.
+            guild = self.bot.get_guild(guild_id)
+            member = guild.get_member(review["user_id"]) if guild is not None else None
+            if member is not None:
+                _requester, problem = await check_requester(
+                    self.bot.db, guild, resolved_by, None, target=member, verb="punish")
+                if problem:
+                    logger.warning("automod queue confirm %s refused in guild %s: %s", request_id, guild_id, problem)
+                    return
         status = "confirmed" if decision == "confirm" else "dismissed"
         applied = self.bot.db.resolve_automod_review(guild_id, review_id, resolved_by, status)
         if not applied:
@@ -158,7 +172,7 @@ class AutoMod(commands.Cog):
     # four sub-lists below nested one level further, e.g. /automod word
     # add) instead of 14 separate top-level slash commands, to stay well
     # under Discord's 100-top-level-command cap.
-    automod = app_commands.Group(name="automod", description="Configure the message-filtering automod system")
+    automod = app_commands.Group(name="automod", description="Configure the message-filtering automod system", default_permissions=discord.Permissions(moderate_members=True))
 
     @automod.command(name="toggle", description="Turn automod on or off")
     @app_commands.describe(enabled="Whether automod should be active")
@@ -237,20 +251,6 @@ class AutoMod(commands.Cog):
         self.bot.db.set_automod_words(interaction.guild.id, word_list)
         await interaction.response.send_message(f"Banned word list updated ({len(word_list)} words).")
 
-    @automod.command(name="alikewords", description="Toggle catching look-alike spellings of banned words")
-    @app_commands.describe(enabled="Whether to also catch spaced-out/leetspeak/stretched-out evasions of banned words")
-    @manager_or_permission("manage_guild")
-    async def automod_alike_words(self, interaction: discord.Interaction, enabled: bool):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        self.bot.db.set_automod_fuzzy_words(interaction.guild.id, enabled)
-        await interaction.response.send_message(
-            f"Alike-words matching is now {'on' if enabled else 'off'}. "
-            "This makes the banned-word filter also catch spaced-out, leetspeak'd, "
-            "punctuated, and stretched-out versions of the words, not just exact matches."
-        )
-
     @automod.command(name="invites", description="Toggle blocking Discord invite links")
     @manager_or_permission("manage_guild")
     async def automod_invites(self, interaction: discord.Interaction, block: bool):
@@ -260,77 +260,6 @@ class AutoMod(commands.Cog):
         self.bot.db.set_automod_invites(interaction.guild.id, block)
         await interaction.response.send_message(f"Invite link blocking is now {'on' if block else 'off'}.")
 
-    @automod.command(name="invitesettings", description="Fine-tune invite blocking: action, allowed servers/invites, exempt channels")
-    @app_commands.describe(
-        mode="strike = delete + count toward punishments, delete = delete only, log = just log it",
-        allow_own_server="Let this server's own invites through",
-        allow="Allow an invite link/code or a server ID",
-        unallow="Remove an allowed invite link/code or server ID",
-        exempt_channel="Channel where invites are always allowed",
-        unexempt_channel="Channel to stop exempting",
-    )
-    @app_commands.choices(mode=[
-        app_commands.Choice(name="strike (delete + punishment ladder)", value="strike"),
-        app_commands.Choice(name="delete only (no strike)", value="delete"),
-        app_commands.Choice(name="log only (leave message up)", value="log"),
-    ])
-    @manager_or_permission("manage_guild")
-    async def automod_invitesettings(
-        self,
-        interaction: discord.Interaction,
-        mode: app_commands.Choice[str] | None = None,
-        allow_own_server: bool | None = None,
-        allow: str | None = None,
-        unallow: str | None = None,
-        exempt_channel: discord.TextChannel | None = None,
-        unexempt_channel: discord.TextChannel | None = None,
-    ):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        db = self.bot.db
-        guild_id = interaction.guild.id
-        notes: list[str] = []
-        try:
-            if mode is not None:
-                db.set_automod_invite_mode(guild_id, mode.value)
-                notes.append(f"Action set to **{mode.value}**.")
-            if allow_own_server is not None:
-                db.set_automod_invite_allow_own(guild_id, allow_own_server)
-                notes.append(f"This server's own invites are now {'allowed' if allow_own_server else 'blocked'}.")
-            if allow:
-                kind, value = db.add_automod_invite_allow(guild_id, allow)
-                notes.append(f"Allowed {'server' if kind == 'guild' else 'invite'} `{value}`.")
-            if unallow:
-                kind, value = db.parse_invite_allow_entry(unallow)
-                removed = db.remove_automod_invite_allow(guild_id, kind, value)
-                notes.append(f"Removed `{value}`." if removed else f"`{value}` wasn't on the allowlist.")
-            if exempt_channel is not None:
-                db.add_automod_invite_exempt_channel(guild_id, exempt_channel.id)
-                notes.append(f"Invites are now allowed in {exempt_channel.mention}.")
-            if unexempt_channel is not None:
-                removed = db.remove_automod_invite_exempt_channel(guild_id, unexempt_channel.id)
-                notes.append(
-                    f"{unexempt_channel.mention} is no longer exempt." if removed
-                    else f"{unexempt_channel.mention} wasn't exempt."
-                )
-        except ValueError as exc:
-            await interaction.response.send_message(f"Couldn't do that: {exc}", ephemeral=True)
-            return
-        if notes:
-            db.record_bot_event("automod.invite_settings", guild_id, interaction.user.id, None, " | ".join(notes)[:500])
-
-        cfg = db.get_automod_config(guild_id)
-        allow_list = db.list_automod_invite_allow(guild_id)
-        channels = db.list_automod_invite_exempt_channels(guild_id)
-        summary = [
-            f"Invite blocking: **{'on' if cfg['block_invites'] else 'off'}** | action: **{cfg['invite_mode']}** | "
-            f"own server: **{'allowed' if cfg['invite_allow_own'] else 'blocked'}**",
-            "Allowed: " + (", ".join(f"`{v}`" for _k, v in allow_list) or "none"),
-            "Exempt channels: " + (", ".join(f"<#{c}>" for c in channels) or "none"),
-        ]
-        await interaction.response.send_message("\n".join(notes + ([""] if notes else []) + summary), ephemeral=True)
-
     @automod.command(name="gifs", description="Toggle blocking GIFs (uploaded, or linked from Tenor/Giphy)")
     @manager_or_permission("manage_guild")
     async def automod_gifs(self, interaction: discord.Interaction, block: bool):
@@ -339,62 +268,6 @@ class AutoMod(commands.Cog):
             return
         self.bot.db.set_automod_block_gifs(interaction.guild.id, block)
         await interaction.response.send_message(f"GIF blocking is now {'on' if block else 'off'}.")
-
-    automodgifallow = app_commands.Group(name="gifallow", description="Manage GIFs exempt from blanket GIF blocking", parent=automod)
-
-    @automodgifallow.command(name="add", description="Allow one GIF link or uploaded filename")
-    @app_commands.describe(identifier="Exact Tenor/Giphy GIF URL or uploaded .gif filename")
-    @manager_or_permission("manage_guild")
-    async def automodgifallow_add(self, interaction: discord.Interaction, identifier: str):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True); return
-        try: self.bot.db.add_automod_gif_allowlist(interaction.guild.id, identifier)
-        except ValueError as exc:
-            await interaction.response.send_message(str(exc), ephemeral=True); return
-        await interaction.response.send_message(f"Added `{identifier.strip()}` to the GIF allowlist.")
-
-    @automodgifallow.command(name="remove", description="Remove one GIF from the allowlist")
-    @app_commands.describe(identifier="Exact URL or uploaded filename")
-    @manager_or_permission("manage_guild")
-    async def automodgifallow_remove(self, interaction: discord.Interaction, identifier: str):
-        try: ok=self.bot.db.remove_automod_gif_allowlist(interaction.guild.id,identifier)
-        except ValueError as exc:
-            await interaction.response.send_message(str(exc),ephemeral=True); return
-        await interaction.response.send_message("Removed from the GIF allowlist." if ok else "That GIF is not on the allowlist.",ephemeral=True)
-
-    @automodgifallow.command(name="list", description="List GIFs exempt from blanket GIF blocking")
-    @manager_or_permission("manage_guild")
-    async def automodgifallow_list(self, interaction: discord.Interaction):
-        rows=self.bot.db.list_automod_gif_allowlist(interaction.guild.id)
-        await interaction.response.send_message("GIF allowlist is empty." if not rows else "\n".join(f"• `{x}`" for x,_ in rows))
-
-    automodgifblock = app_commands.Group(name="gifblock", description="Manage GIFs that are always blocked", parent=automod)
-
-    @automodgifblock.command(name="add", description="Always block one GIF link or uploaded filename")
-    @app_commands.describe(identifier="Exact Tenor/Giphy GIF URL or uploaded .gif filename")
-    @manager_or_permission("manage_guild")
-    async def automodgifblock_add(self, interaction: discord.Interaction, identifier: str):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True); return
-        try: self.bot.db.add_automod_gif_blocklist(interaction.guild.id, identifier)
-        except ValueError as exc:
-            await interaction.response.send_message(str(exc), ephemeral=True); return
-        await interaction.response.send_message(f"Added `{identifier.strip()}` to the GIF blocklist. It will be blocked even when blanket GIF blocking is off.")
-
-    @automodgifblock.command(name="remove", description="Remove one GIF from the blocklist")
-    @app_commands.describe(identifier="Exact URL or uploaded filename")
-    @manager_or_permission("manage_guild")
-    async def automodgifblock_remove(self, interaction: discord.Interaction, identifier: str):
-        try: ok=self.bot.db.remove_automod_gif_blocklist(interaction.guild.id,identifier)
-        except ValueError as exc:
-            await interaction.response.send_message(str(exc),ephemeral=True); return
-        await interaction.response.send_message("Removed from the GIF blocklist." if ok else "That GIF is not on the blocklist.",ephemeral=True)
-
-    @automodgifblock.command(name="list", description="List always-blocked GIFs")
-    @manager_or_permission("manage_guild")
-    async def automodgifblock_list(self, interaction: discord.Interaction):
-        rows=self.bot.db.list_automod_gif_blocklist(interaction.guild.id)
-        await interaction.response.send_message("GIF blocklist is empty." if not rows else "\n".join(f"• `{x}`" for x,_ in rows))
 
     @automod.command(name="status", description="Show current automod settings")
     # Staff-only and ephemeral, like every other /automod command: the exact
@@ -423,86 +296,8 @@ class AutoMod(commands.Cog):
             for tier in tiers:
                 lines.append(f"  {tier['threshold']} warnings -> {_describe_tier(tier)}")
         else:
-            lines.append("Escalation tiers: none configured (use the WebUI or /automod escalation to add some)")
+            lines.append("Escalation tiers: none configured (add some on the dashboard's AutoMod page)")
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
-
-    automodescalation = app_commands.Group(
-        name="escalation", description="Configure automod's escalating punishments", parent=automod
-    )
-
-    @automodescalation.command(name="add", description="Add or replace the punishment for a given warning count")
-    @app_commands.describe(
-        warnings="Number of warnings (within the violation window) that triggers this punishment",
-        action="What to do to the member",
-        duration="Required for mute/timeout/tempban, e.g. 10m, 1h, 1d. Ignored for kick/ban.",
-    )
-    @app_commands.choices(action=[
-        app_commands.Choice(name="Mute (role)", value="mute_role"),
-        app_commands.Choice(name="Timeout", value="timeout"),
-        app_commands.Choice(name="Kick", value="kick"),
-        app_commands.Choice(name="Ban", value="ban"),
-        app_commands.Choice(name="Temporary ban", value="tempban"),
-    ])
-    @manager_or_permission("manage_guild")
-    async def automodescalation_add(
-        self, interaction: discord.Interaction, warnings: app_commands.Range[int, 1, 1000],
-        action: app_commands.Choice[str], duration: str = None,
-    ):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-
-        from core.utils import parse_duration
-
-        if action.value == "warn":
-            await interaction.response.send_message(
-                "Warn is no longer a valid escalation punishment. The warning that reaches the threshold is already recorded; use Mute, Timeout, Kick, Ban, or Temporary ban instead.",
-                ephemeral=True,
-            )
-            return
-
-        duration_seconds = None
-        if action.value in TIMED_ACTIONS:
-            if not duration:
-                await interaction.response.send_message(
-                    f"{action.name} needs a duration, e.g. `10m`, `1h`, `1d`.", ephemeral=True
-                )
-                return
-            try:
-                duration_seconds = parse_duration(duration)
-            except ValueError:
-                await interaction.response.send_message(
-                    "Couldn't parse that duration. Try something like `10m`, `1h`, `1d`.", ephemeral=True
-                )
-                return
-            max_seconds = MAX_TIMEOUT_SECONDS if action.value == "timeout" else 365 * 86400
-            if not 1 <= duration_seconds <= max_seconds:
-                await interaction.response.send_message(
-                    f"Duration for {action.name} must be between 1 second and {format_duration(max_seconds)}.",
-                    ephemeral=True,
-                )
-                return
-
-        self.bot.db.set_automod_escalation_tier(interaction.guild.id, warnings, action.value, duration_seconds)
-        await interaction.response.send_message(
-            f"At {warnings} warning(s), automod will now {ACTION_LABELS[action.value]} the member"
-            + (f" for {format_duration(duration_seconds)}." if duration_seconds else ".")
-        )
-
-    @automodescalation.command(name="remove", description="Remove the punishment configured for a given warning count")
-    @app_commands.describe(warnings="Warning count whose tier should be removed")
-    @manager_or_permission("manage_guild")
-    async def automodescalation_remove(self, interaction: discord.Interaction, warnings: int):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        tiers = self.bot.db.list_automod_escalation_tiers(interaction.guild.id)
-        match = next((t for t in tiers if t["threshold"] == warnings), None)
-        if match is None:
-            await interaction.response.send_message(f"No tier configured for {warnings} warnings.", ephemeral=True)
-            return
-        self.bot.db.remove_automod_escalation_tier(interaction.guild.id, match["id"])
-        await interaction.response.send_message(f"Removed the {warnings}-warning tier.")
 
     @automod.command(name="queue", description="List messages held for review (fuzzy word-filter matches)")
     @manager_or_permission("moderate_members")
@@ -572,18 +367,6 @@ class AutoMod(commands.Cog):
             )
             embed.add_field(name="Reason", value=review["rule_label"], inline=True)
             await logging_cog.log_event(interaction.guild, "automod", embed)
-
-    @automod.command(name="queuefuzzy", description="Toggle whether fuzzy word-filter matches get queued for review instead of acted on immediately")
-    @app_commands.describe(enabled="On to hold fuzzy matches for review; off to act on them immediately like other violations")
-    @manager_or_permission("manage_guild")
-    async def automodqueuefuzzy(self, interaction: discord.Interaction, enabled: bool):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        self.bot.db.set_automod_queue_fuzzy(interaction.guild.id, enabled)
-        await interaction.response.send_message(
-            f"Fuzzy word-filter matches will {'be held for review' if enabled else 'act immediately'} from now on."
-        )
 
     # ---- detection ----
 

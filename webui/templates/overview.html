@@ -3,6 +3,12 @@
 {% block content %}
 <h1>Overview</h1>
 <p class="muted">A snapshot of what's set up for this server.</p>
+{% if checklist.done < checklist.total %}
+<section class="card notice">
+  <p><strong>Get started: {{ checklist.done }} of {{ checklist.total }} done.</strong> <a href="/guild/{{ guild_id }}/quickstart">Open the checklist →</a></p>
+  {% if checklist.protections_off %}<p class="hint">Off right now: {{ checklist.protections_off|join(", ") }}. Nothing protects the server from spam, raids or a hacked staff account until you turn these on.</p>{% endif %}
+</section>
+{% endif %}
 
 <h2>Server info</h2>
 {% if server_info.missing_bot_perms %}

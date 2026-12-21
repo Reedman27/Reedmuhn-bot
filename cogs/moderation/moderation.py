@@ -15,6 +15,10 @@ from core.utils import manager_or_permission
 
 logger = logging.getLogger("moderation")
 
+# Replies echo the moderator's reason publicly. Mention the member, but never
+# let text in a reason ping @everyone or a role through the bot.
+REPLY_MENTIONS = discord.AllowedMentions(everyone=False, roles=False, users=True)
+
 class Moderation(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -27,7 +31,7 @@ class Moderation(commands.Cog):
     # /moderation muterole as a nested subgroup) instead of 11 separate
     # top-level slash commands, to stay well under Discord's 100-top-level
     # command cap.
-    moderation = app_commands.Group(name="moderation", description="Moderation commands: warnings, mutes, kicks, and bans")
+    moderation = app_commands.Group(name="moderation", description="Moderation: warn, mute, timeout, kick, ban and more")
 
     @moderation.command(name="purge", description="Delete recent messages, optionally only from one user")
     @app_commands.describe(
@@ -202,7 +206,8 @@ class Moderation(commands.Cog):
         case_number = self.bot.db.record_member_history(interaction.guild.id, user.id, "tempban", interaction.user.id, reason, f"duration_seconds={seconds}", is_case=True)
 
         await interaction.response.send_message(
-            f"Banned {user.mention} (Case #{case_number}) for {format_duration(seconds)}. Reason: {reason}"
+            f"Banned {user.mention} (Case #{case_number}) for {format_duration(seconds)}. Reason: {reason}",
+            allowed_mentions=REPLY_MENTIONS,
         )
 
 
@@ -377,7 +382,8 @@ class Moderation(commands.Cog):
 
         rule_note = f" (Rule #{rule})" if rule is not None else ""
         await interaction.response.send_message(
-            f"Warned {user.mention}{case_note}. Reason: {reason}{rule_note}\nThey now have {total} warning{'s' if total != 1 else ''}."
+            f"Warned {user.mention}{case_note}. Reason: {reason}{rule_note}\nThey now have {total} warning{'s' if total != 1 else ''}.",
+            allowed_mentions=REPLY_MENTIONS,
         )
         await self._log_action(interaction.guild, "Warned", user, interaction.user, reason)
 
@@ -609,29 +615,6 @@ class Moderation(commands.Cog):
             )
             self.bot.db.queue_muted_channel_sync(guild.id, channel.id, role.id, error=str(exc))
 
-    @muterole.command(name="set", description="Assign an existing role as the server's Muted role")
-    @app_commands.describe(role="The role to use for mutes")
-    @manager_or_permission("manage_guild")
-    async def muterole_set(self, interaction: discord.Interaction, role: discord.Role):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        if role.is_default() or role.managed:
-            await interaction.response.send_message("Choose a normal, non-managed role.", ephemeral=True)
-            return
-        if interaction.guild.me and role.position >= interaction.guild.me.top_role.position:
-            await interaction.response.send_message("That role is at or above my highest role. Move my bot role above it first.", ephemeral=True)
-            return
-        self.bot.db.set_muted_role(interaction.guild.id, role.id)
-        # Sweeping every channel can take longer than Discord's 3-second
-        # interaction deadline, so defer before doing the bulk work.
-        await interaction.response.defer()
-        changed, failed = await self.apply_muted_role_overwrites(interaction.guild, role)
-        await interaction.followup.send(
-            f"Muted role set to {role.mention}. Applied the current mute policy to {changed} channel(s)"
-            + (f"; {failed} could not be updated." if failed else ".")
-        )
-
     @muterole.command(name="create", description="Create or repair the server's Muted role")
     @manager_or_permission("manage_guild")
     async def muterole_create(self, interaction: discord.Interaction):
@@ -654,45 +637,10 @@ class Moderation(commands.Cog):
             + (f"; {failed} could not be updated." if failed else ".")
         )
 
-    @muterole.command(name="settings", description="Configure what a Muted role blocks")
-    @app_commands.describe(
-        messages="Block sending messages",
-        reactions="Block adding reactions",
-        threads="Block creating public/private threads",
-        connect="Block connecting to voice",
-        speak="Block speaking in voice",
-        stream="Block streaming in voice",
-        view_channel="Hide channels entirely from muted members",
-    )
-    @manager_or_permission("manage_guild")
-    async def muterole_settings(self, interaction: discord.Interaction, messages: bool, reactions: bool,
-                                 threads: bool, connect: bool, speak: bool, stream: bool,
-                                 view_channel: bool = False):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        self.bot.db.set_muted_settings(
-            interaction.guild.id,
-            deny_send_messages=messages, deny_reactions=reactions, deny_threads=threads,
-            deny_connect=connect, deny_speak=speak, deny_stream=stream, deny_view_channel=view_channel,
-        )
-        # Defer up front: applying the new policy sweeps every channel, which
-        # can exceed Discord's 3-second interaction deadline.
-        await interaction.response.defer()
-        role = await self.get_or_create_muted_role(interaction.guild)
-        if role is None:
-            await interaction.followup.send("Settings saved, but I couldn't find/create the Muted role. Use `/moderation muterole create` after granting Manage Roles.", ephemeral=True)
-            return
-        changed, failed = await self.apply_muted_role_overwrites(interaction.guild, role)
-        await interaction.followup.send(
-            f"Muted role settings saved and applied to {changed} channel(s)"
-            + (f"; {failed} could not be updated." if failed else ".")
-        )
-
     # Presets bundle the six granular toggles above into the three "shapes"
     # of mute people usually ask for. They just write the same settings the
-    # checkboxes would - not a separate mechanism - so /muterole settings
-    # (or the WebUI) still shows and can further tweak the result afterward.
+    # checkboxes would - not a separate mechanism - so the dashboard's
+    # Moderation page still shows and can further tweak the result afterward.
     MUTE_PRESETS = {
         "visible_no_talk": dict(  # A: see everything, can join VC, can't talk anywhere
             deny_send_messages=True, deny_reactions=True, deny_threads=True,
@@ -823,7 +771,8 @@ class Moderation(commands.Cog):
         cfg = self.bot.db.get_guild_config(interaction.guild.id)
         strip_note = " and stripped their other roles for the duration" if cfg["muted_strip_roles"] else ""
         await interaction.followup.send(
-            f"Muted {user.mention} (Case #{case_number}) for {format_duration(seconds)}{strip_note}. Reason: {reason}"
+            f"Muted {user.mention} (Case #{case_number}) for {format_duration(seconds)}{strip_note}. Reason: {reason}",
+            allowed_mentions=REPLY_MENTIONS,
         )
         await self._log_action(interaction.guild, f"Muted ({format_duration(seconds)})", user, interaction.user, reason)
 
@@ -856,6 +805,76 @@ class Moderation(commands.Cog):
         await interaction.response.send_message(f"Unmuted {user.mention}.")
         await self._log_action(interaction.guild, "Unmuted", user, interaction.user)
 
+    # ---- ban / unban / timeout / untimeout ----
+    # These go through the same code as the dashboard's moderation queue
+    # (DashboardModeration.run_mod_action), so permission and rank checks,
+    # case numbers and log entries are identical wherever the action starts.
+
+    async def _shared_action(self, interaction: discord.Interaction, user_id: int, action: str,
+                             duration_seconds: int | None, reason: str) -> tuple[str | None, int | None]:
+        runner = self.bot.get_cog("DashboardModeration")
+        if runner is None:
+            return "Moderation actions aren't available right now (a bot module failed to load). Tell the bot owner.", None
+        return await runner.run_mod_action(interaction.guild.id, user_id, action, duration_seconds, reason,
+                                           requested_by=interaction.user.id, source="discord")
+
+    async def _run_and_reply(self, interaction: discord.Interaction, user_id: int, action: str,
+                             duration_seconds: int | None, reason: str, success) -> None:
+        """Defer, run the shared action, then edit the deferred reply.
+
+        The action can take several Discord calls (looking people up, the
+        ban itself, the log embed), which can pass Discord's 3-second reply
+        deadline. Deferring first means the reply never expires after the
+        action already happened. ``success`` builds the message from the
+        case number."""
+        await interaction.response.defer(thinking=True)
+        error, case_number = await self._shared_action(interaction, user_id, action, duration_seconds, reason)
+        await interaction.edit_original_response(
+            content=error or success(case_number), allowed_mentions=REPLY_MENTIONS)
+
+    @staticmethod
+    def _case(case_number: int | None) -> str:
+        return f" (Case #{case_number})" if case_number else ""
+
+    @moderation.command(name="ban", description="Ban someone, even if they've already left the server")
+    @app_commands.describe(user="Who to ban (pick a member, or paste a user ID)", reason="Reason for the ban")
+    @manager_or_permission("ban_members")
+    async def ban(self, interaction: discord.Interaction, user: discord.User, reason: str = "No reason given"):
+        await self._run_and_reply(interaction, user.id, "ban", None, reason,
+                                  lambda case: f"Banned {user.mention}{self._case(case)}. Reason: {reason}")
+
+    @moderation.command(name="unban", description="Lift a ban")
+    @app_commands.describe(user="Who to unban (paste their user ID)", reason="Why the ban is being lifted")
+    @manager_or_permission("ban_members")
+    async def unban(self, interaction: discord.Interaction, user: discord.User, reason: str = "No reason given"):
+        await self._run_and_reply(interaction, user.id, "unban", None, reason,
+                                  lambda _case: f"Unbanned {user.mention}. Reason: {reason}")
+
+    @moderation.command(name="timeout", description="Time out a member so they can't talk for a while (up to 28 days)")
+    @app_commands.describe(user="Who to time out", duration="How long, e.g. 10m, 1h, 1d", reason="Reason for the timeout")
+    @manager_or_permission("moderate_members")
+    async def timeout(self, interaction: discord.Interaction, user: discord.Member, duration: str,
+                      reason: str = "No reason given"):
+        try:
+            seconds = parse_duration(duration)
+        except ValueError:
+            await interaction.response.send_message(
+                "Couldn't read that duration. Try something like `10m`, `2h` or `3d`.", ephemeral=True)
+            return
+        await self._run_and_reply(
+            interaction, user.id, "timeout", seconds, reason,
+            lambda case: f"Timed out {user.mention}{self._case(case)} for {format_duration(seconds)}. Reason: {reason}")
+
+    @moderation.command(name="untimeout", description="End a member's timeout early")
+    @app_commands.describe(user="Whose timeout to end", reason="Why it's being ended early")
+    @manager_or_permission("moderate_members")
+    async def untimeout(self, interaction: discord.Interaction, user: discord.Member, reason: str = "No reason given"):
+        if not user.is_timed_out():
+            await interaction.response.send_message(f"{user.mention} isn't timed out.", ephemeral=True)
+            return
+        await self._run_and_reply(interaction, user.id, "untimeout", None, reason,
+                                  lambda _case: f"Ended {user.mention}'s timeout. Reason: {reason}")
+
     # ---- kick ----
 
     @moderation.command(name="kick", description="Kick a member")
@@ -881,7 +900,8 @@ class Moderation(commands.Cog):
             return
 
         case_number = self.bot.db.record_member_history(interaction.guild.id, user.id, "kick", interaction.user.id, reason, is_case=True)
-        await interaction.response.send_message(f"Kicked {user.mention} (Case #{case_number}). Reason: {reason}")
+        await interaction.response.send_message(f"Kicked {user.mention} (Case #{case_number}). Reason: {reason}",
+                                                allowed_mentions=REPLY_MENTIONS)
 
 
 async def setup(bot: commands.Bot):

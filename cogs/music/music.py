@@ -697,6 +697,9 @@ class Music(commands.Cog, name="Music"):
         await interaction.response.send_message(f"▶️ Loaded **{len(resolved)}** tracks from **{name}**.")
 
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        # discord.py runs the tree-wide handler (bot.py) after this one; this
+        # flag tells it the user already got a reply, so they don't get two.
+        interaction.extras["error_reply_sent"] = True
         if isinstance(error, app_commands.CheckFailure):
             return await self._send_error(interaction, str(error))
         if isinstance(error, app_commands.CommandInvokeError):

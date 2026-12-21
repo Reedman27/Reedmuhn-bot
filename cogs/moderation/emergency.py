@@ -81,7 +81,16 @@ class Emergency(commands.Cog):
                     self.bot.db.complete_emergency_request(request_id, f"Unknown emergency action {action!r}.")
                     continue
 
-                self.bot.db.complete_emergency_request(request_id, result=result)
+                # A sub-step can fail without raising: report that honestly
+                # instead of "completed" (core/db/moderation.py statuses).
+                if result.get("error"):
+                    self.bot.db.complete_emergency_request(request_id, str(result["error"]), result=result)
+                elif result.get("failed"):
+                    self.bot.db.complete_emergency_request(
+                        request_id, result=result, partial=f"{result['failed']} item(s) couldn't be changed - check the bot's role and permissions.",
+                    )
+                else:
+                    self.bot.db.complete_emergency_request(request_id, result=result)
                 await self._log(guild, action, result)
                 logger.info("WebUI emergency action %s (%s) applied in guild %s: %s", request_id, action, guild_id, result)
             except Exception as exc:

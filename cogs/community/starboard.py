@@ -27,7 +27,7 @@ class Starboard(commands.Cog, name="Starboard"):
     def _lock_for(self, guild_id: int, message_id: int) -> asyncio.Lock:
         return self._locks.setdefault((guild_id, message_id), asyncio.Lock())
 
-    starboard = app_commands.Group(name="starboard", description="Starboard configuration")
+    starboard = app_commands.Group(name="starboard", description="Starboard configuration", default_permissions=discord.Permissions(manage_guild=True))
 
     @starboard.command(name="set", description="Configure the starboard channel and reaction threshold")
     @app_commands.describe(channel="Where starred messages are posted", threshold="Stars required (1-50)")

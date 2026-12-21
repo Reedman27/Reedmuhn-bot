@@ -5,6 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.roles import auto_grant_problem
 from core.utils import manager_or_permission
 
 logger = logging.getLogger("stickyroles")
@@ -20,7 +21,7 @@ class StickyRoles(commands.Cog):
 
     sticky = app_commands.Group(
         name="stickyroles",
-        description="Configure roles that persist when members leave and rejoin.",
+        description="Configure roles that persist when members leave and rejoin.", default_permissions=discord.Permissions(manage_guild=True)
     )
 
     def __init__(self, bot: commands.Bot):
@@ -40,36 +41,6 @@ class StickyRoles(commands.Cog):
     async def disable(self, interaction: discord.Interaction):
         self.bot.db.set_sticky_roles_enabled(interaction.guild.id, False)
         await interaction.response.send_message("Sticky roles are now **disabled**.")
-
-    @sticky.command(name="exclude", description="Never restore a specific role with sticky roles")
-    @app_commands.describe(role="Role that sticky roles must never restore")
-    @manager_or_permission("manage_guild")
-    async def exclude(self, interaction: discord.Interaction, role: discord.Role):
-        self.bot.db.add_sticky_role_exclusion(interaction.guild.id, role.id)
-        await interaction.response.send_message(
-            f"{role.mention} is now **excluded** from sticky roles and will never be restored."
-        )
-
-    @sticky.command(name="include", description="Allow a previously excluded role to be restored")
-    @app_commands.describe(role="Role to remove from the sticky-role exclusion list")
-    @manager_or_permission("manage_guild")
-    async def include(self, interaction: discord.Interaction, role: discord.Role):
-        self.bot.db.remove_sticky_role_exclusion(interaction.guild.id, role.id)
-        await interaction.response.send_message(
-            f"{role.mention} is no longer excluded from sticky roles."
-        )
-
-    @sticky.command(name="list", description="Show roles excluded from sticky roles")
-    @manager_or_permission("manage_guild")
-    async def list_excluded(self, interaction: discord.Interaction):
-        role_ids = self.bot.db.list_sticky_role_exclusions(interaction.guild.id)
-        roles = [interaction.guild.get_role(rid) for rid in role_ids]
-        roles = [role.mention for role in roles if role is not None]
-        if not roles:
-            text = "No roles are excluded."
-        else:
-            text = "Excluded roles:\n" + "\n".join(f"• {role}" for role in roles)
-        await interaction.response.send_message(text, ephemeral=True)
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
@@ -114,12 +85,10 @@ class StickyRoles(commands.Cog):
             if role_id in excluded:
                 continue
             role = member.guild.get_role(role_id)
-            if (
-                role is not None
-                and not role.managed
-                and role < bot_member.top_role
-                and role not in member.roles
-            ):
+            # auto_grant_problem also skips roles with moderation/admin
+            # permissions: otherwise a kicked compromised staff account (or
+            # one Anti-Nuke removed) gets its powers back just by rejoining.
+            if role is not None and role not in member.roles and auto_grant_problem(role, bot_member) is None:
                 roles.append(role)
 
         if roles:

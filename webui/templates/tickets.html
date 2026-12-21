@@ -17,7 +17,10 @@
 {% elif request.query_params.get("panelsaved") %}<p class="success">Saved - the panel will be posted or updated within a couple seconds.</p>
 {% elif request.query_params.get("closequeued") %}<p class="success">Close requested - the bot will lock the channel shortly.</p>
 {% elif request.query_params.get("deletesaved") %}<p class="success">Saved.</p>{% endif %}
+{% set last = request_status(guild_id, "dashboard_ticket_panel_requests") %}{% if last %}<p class="hint">Ticket panel:</p>{% include "_last_request.html" %}{% endif %}
+{% set last = request_status(guild_id, "dashboard_ticket_close_requests") %}{% if last %}<p class="hint">Closing a ticket:</p>{% include "_last_request.html" %}{% endif %}
 
+{% if request.state.guild_level|default('full') != 'staff' %}
 <section class="card">
     <h2>Settings</h2>
     <p class="muted">Currently: {{ category_label }} / {{ support_role_label }}</p>
@@ -39,7 +42,9 @@
         <button type="submit">Save</button>
     </form>
 </section>
+{% endif %}{# settings above are full-access only; the server enforces it too #}
 
+{% if request.state.guild_level|default('full') != 'staff' %}
 <section class="card">
     <h2>Delete on close</h2>
     <p class="hint">
@@ -54,7 +59,9 @@
         <button type="submit">Save</button>
     </form>
 </section>
+{% endif %}{# settings above are full-access only; the server enforces it too #}
 
+{% if request.state.guild_level|default('full') != 'staff' %}
 <section class="card">
     <h2>Ticket panel</h2>
     <p class="hint">
@@ -80,6 +87,7 @@
         <button type="submit">Save & post panel</button>
     </form>
 </section>
+{% endif %}{# settings above are full-access only; the server enforces it too #}
 
 <section class="card">
     <h2>Tickets</h2>
@@ -97,7 +105,7 @@
         <td>{% if t.closed_at %}{{ t.closed_at }} by {{ t.closed_by }}{% if t.close_reason %} - {{ t.close_reason }}{% endif %}{% else %}—{% endif %}</td>
         <td>
             {% if t.status == "open" %}
-            <form method="post" action="/guild/{{ guild_id }}/tickets/close" class="inline">
+            <form method="post" action="/guild/{{ guild_id }}/tickets/close" class="inline" data-confirm="Close this ticket?">
                 <input type="hidden" name="ticket_id" value="{{ t.id }}">
                 <input type="text" name="reason" placeholder="Reason (optional)" class="w-10em">
                 <button type="submit" class="danger">Close</button>

@@ -20,6 +20,7 @@ class Say(commands.Cog):
 
     @app_commands.command(name="say", description="Make the bot post a message in a channel (server owner/Administrator only)")
     @app_commands.describe(message="What the bot should say", channel="Which channel to post in (defaults to this one)")
+    @app_commands.default_permissions(administrator=True)
     @owner_or_administrator()
     async def say(self, interaction: discord.Interaction, message: str, channel: discord.TextChannel = None):
         if interaction.guild is None:

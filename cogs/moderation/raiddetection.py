@@ -40,7 +40,7 @@ class RaidDetection(commands.Cog):
         # that first tripped it ages out of the window)
         self.raid_until: dict[int, float] = {}
 
-    raidmode = app_commands.Group(name="raidmode", description="Check the raid protection system")
+    raidmode = app_commands.Group(name="raidmode", description="Check the raid protection system", default_permissions=discord.Permissions(manage_guild=True))
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):

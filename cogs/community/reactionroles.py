@@ -89,6 +89,7 @@ def parse_menu_pairs(raw: str) -> list[tuple[str, int]]:
         raise ValueError("Add at least one emoji=role pair.")
     return pairs
 
+from core.roles import auto_grant_problem, configure_grant_problem
 from core.utils import manager_or_permission
 
 class ReactionRoles(commands.Cog):
@@ -136,118 +137,7 @@ class ReactionRoles(commands.Cog):
             )
             return None
 
-    reactionrole = app_commands.Group(name="reactionrole", description="Reaction-role bindings")
-
-    @reactionrole.command(name="menu", description="Create a reaction-role menu message in this channel")
-    @app_commands.describe(
-        pairs="Pairs separated by ; or newlines, e.g. 😀=123456789;🎮=<@&987654321>. Up to 10.",
-        title="Embed title",
-        description="Optional text shown above the reaction roles",
-        channel="Channel where the menu should be posted (defaults to this channel)",
-    )
-    @manager_or_permission("manage_roles")
-    async def reactionrolemenu(
-        self,
-        interaction: discord.Interaction,
-        pairs: str,
-        title: str = "Reaction Roles",
-        description: str = "React below to add/remove a role.",
-        channel: discord.TextChannel | None = None,
-    ):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        target = channel or interaction.channel
-        if not isinstance(target, discord.TextChannel):
-            await interaction.response.send_message("Pick a regular text channel.", ephemeral=True)
-            return
-        try:
-            parsed = parse_menu_pairs(pairs)
-        except ValueError as exc:
-            await interaction.response.send_message(str(exc), ephemeral=True)
-            return
-
-        valid: list[tuple[str, discord.Role]] = []
-        for emoji_key, role_id in parsed:
-            role = interaction.guild.get_role(role_id)
-            if role is None:
-                await interaction.response.send_message(f"I can't find role `{role_id}`.", ephemeral=True)
-                return
-            if role.is_default() or role.managed or role.position >= interaction.guild.me.top_role.position:
-                await interaction.response.send_message(
-                    f"I can't assign {role.mention}. Move the role below my highest role.", ephemeral=True
-                )
-                return
-            valid.append((emoji_key, role))
-
-        embed = discord.Embed(
-            title=(title.strip() or "Reaction Roles")[:256],
-            description=(description.strip() or "React below to add/remove a role.")[:4096],
-            color=discord.Color.blurple(),
-        )
-        embed.add_field(
-            name="Roles",
-            value="\n".join(f"{emoji}  <@&{role.id}>" for emoji, role in valid),
-            inline=False,
-        )
-        try:
-            message = await target.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-        except discord.Forbidden:
-            await interaction.response.send_message("I don't have permission to send messages there.", ephemeral=True)
-            return
-        except discord.HTTPException:
-            await interaction.response.send_message("Discord rejected the reaction-role menu. Check the channel permissions.", ephemeral=True)
-            return
-
-        # Each entry is attempted independently and only bound once its
-        # reaction actually landed. A failure part-way used to abort the loop
-        # and leave a menu whose embed advertised roles that were never bound.
-        bound, failed = [], []
-        for emoji_key, role in valid:
-            try:
-                await message.add_reaction(emoji_key)
-            except discord.HTTPException as exc:
-                logger.warning(
-                    "reaction-role menu: couldn't react with %s in guild %s: %s",
-                    emoji_key, interaction.guild.id, exc,
-                )
-                failed.append((emoji_key, role))
-                continue
-            self.bot.db.add_reaction_role(interaction.guild.id, message.id, target.id, emoji_key, role.id)
-            bound.append((emoji_key, role))
-
-        if not bound:
-            # Nothing works - take the misleading message back down entirely.
-            try:
-                await message.delete()
-            except discord.HTTPException:
-                pass
-            await interaction.response.send_message(
-                "Couldn't add any of those reactions, so no menu was created. Check the emojis and my permissions.",
-                ephemeral=True,
-            )
-            return
-
-        if failed:
-            # Rewrite the embed so it only advertises the roles that are really
-            # bound, then say exactly which ones didn't make it.
-            embed.set_field_at(
-                0, name="Roles",
-                value="\n".join(f"{emoji}  <@&{role.id}>" for emoji, role in bound), inline=False,
-            )
-            try:
-                await message.edit(embed=embed)
-            except discord.HTTPException:
-                pass
-            await interaction.response.send_message(
-                f"Created the reaction-role menu: {message.jump_url}\n"
-                "These entries couldn't be added and were left out: "
-                + ", ".join(f"{emoji} → <@&{role.id}>" for emoji, role in failed),
-                ephemeral=True, allowed_mentions=discord.AllowedMentions.none(),
-            )
-            return
-
-        await interaction.response.send_message(f"Created the reaction-role menu: {message.jump_url}")
+    reactionrole = app_commands.Group(name="reactionrole", description="Reaction-role bindings", default_permissions=discord.Permissions(manage_roles=True))
 
     @reactionrole.command(name="add", description="React to a message with an emoji to give/remove a role")
     @app_commands.describe(
@@ -278,20 +168,12 @@ class ReactionRoles(commands.Cog):
             )
             return
 
-        # Giving out a role the bot can't actually grant would silently do
-        # nothing later when someone reacts - catch it up front instead.
-        if role.position >= interaction.guild.me.top_role.position:
-            await interaction.response.send_message(
-                f"I can't assign {role.mention} - it's above (or equal to) my highest role. "
-                "Move my role above it in Server Settings > Roles.",
-                ephemeral=True,
-            )
-            return
-        if role.is_default() or role.managed:
-            await interaction.response.send_message(
-                "That role can't be used for reaction roles (it's either @everyone or managed by an integration/bot).",
-                ephemeral=True,
-            )
+        # Catch roles the bot can't (or shouldn't) hand out up front, rather
+        # than silently doing nothing later when someone reacts. Also refuses
+        # roles above the caller's own, as Discord's own UI would.
+        problem = configure_grant_problem(role, interaction.user, interaction.guild.me)
+        if problem:
+            await interaction.response.send_message(f"Can't use {role.mention}: {problem}", ephemeral=True)
             return
 
         target_channel: discord.TextChannel | discord.Thread | None
@@ -328,33 +210,6 @@ class ReactionRoles(commands.Cog):
         self.bot.db.add_reaction_role(interaction.guild.id, message_obj.id, message_obj.channel.id, emoji_key, role.id)
         await interaction.response.send_message(
             f"Done - reacting {emoji_key} on [that message]({message_obj.jump_url}) now gives {role.mention}."
-        )
-
-    @reactionrole.command(name="remove", description="Remove a reaction role binding from a message")
-    @app_commands.describe(
-        message="The message link or ID the reaction role is on",
-        emoji="The emoji to unbind",
-    )
-    @manager_or_permission("manage_roles")
-    async def removereactionrole(self, interaction: discord.Interaction, message: str, emoji: str):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-
-        _link_channel_id, parsed_message_id = parse_message_reference(message)
-        if parsed_message_id is None:
-            await interaction.response.send_message("That doesn't look like a message link or ID.", ephemeral=True)
-            return
-
-        emoji_key = resolve_emoji_key(emoji)
-        if emoji_key is None:
-            await interaction.response.send_message("That doesn't look like a valid emoji.", ephemeral=True)
-            return
-
-        removed = self.bot.db.remove_reaction_role(interaction.guild.id, parsed_message_id, emoji_key)
-        await interaction.response.send_message(
-            "Removed - that reaction no longer gives a role." if removed
-            else "No reaction role found for that message and emoji."
         )
 
     @reactionrole.command(name="list", description="List this server's reaction role bindings")
@@ -406,6 +261,11 @@ class ReactionRoles(commands.Cog):
             except discord.NotFound:
                 return  # they left the server
         if member.bot:
+            return
+        if giving and (problem := auto_grant_problem(role, guild.me)):
+            # The role gained a dangerous permission (or moved) after the
+            # binding was created. Removing it is still allowed.
+            logger.warning("reaction role %s not given in guild %s: %s", role_id, guild.id, problem)
             return
 
         try:

@@ -1,0 +1,16 @@
+{# Recent requests panel. Usage: {% set jobs = dashboard_jobs(guild_id, "kind", ...) %}{% include "_jobs.html" %} #}
+{% set highlight = request.query_params.get('job') %}
+{% if highlight %}<p class="success" role="status">Sent to the bot. The result appears below within a few seconds: refresh to update it.</p>{% endif %}
+{% if jobs %}
+<div class="table-wrap"><table class="job-table"><caption class="sr-only">Recent requests</caption>
+<thead><tr><th>Request</th><th>Status</th><th>Details</th><th>When</th></tr></thead><tbody>
+{% for job in jobs %}
+<tr{% if highlight and highlight|string == job.id|string %} class="highlight"{% endif %}>
+    <td>{{ job.summary }}</td>
+    <td><span class="job-status job-{{ job.status }}">{{ job.label }}</span></td>
+    <td>{{ job.detail or ("The bot hasn't picked this up yet. If it stays like this, the bot may be offline." if job.status == "queued" else "") }}</td>
+    <td>{{ job.when }}</td>
+</tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}

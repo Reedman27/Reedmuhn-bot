@@ -2,6 +2,16 @@
 {% block title %}Automod - {{ guild_id }}{% endblock %}
 {% block content %}
 <h1>Automod</h1>
+{% set automod_errors = {
+    "invalid": "That wasn't saved: a number was outside the allowed range. The limits are shown next to each field.",
+    "gif": "That wasn't saved: enter a whole number of seconds.",
+    "invitemode": "That wasn't saved: choose one of the invite-filter modes.",
+    "inviteallow": "That wasn't saved: enter one invite link, invite code or server ID.",
+    "channel": "That wasn't saved: choose a channel the bot can see.",
+    "role": "That wasn't saved: choose a role from this server.",
+} %}
+{% set err = request.query_params.get('error') %}
+{% if err in automod_errors %}<p class="error" role="alert">{{ automod_errors[err] }}</p>{% endif %}
 
 <section class="card">
     <form method="post" action="/guild/{{ guild_id }}/automod/enabled">

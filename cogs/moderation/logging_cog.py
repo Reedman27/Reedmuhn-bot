@@ -197,31 +197,7 @@ class LoggingCog(commands.Cog, name="Logging"):
 
     # ---- configuration commands ----
 
-    logging_group = app_commands.Group(name="logging", description="Configure server activity logging")
-
-    @logging_group.command(name="channel", description="Send a category of logs to a channel")
-    @app_commands.describe(category="Which kind of event to log", channel="Where to send that category's logs")
-    @app_commands.choices(category=CATEGORY_CHOICES)
-    @manager_or_permission("manage_guild")
-    async def logging_channel(
-        self, interaction: discord.Interaction, category: app_commands.Choice[str], channel: discord.TextChannel
-    ):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        self.bot.db.set_log_channel(interaction.guild.id, category.value, channel.id)
-        await interaction.response.send_message(f"**{category.name}** logs will now post in {channel.mention}.")
-
-    @logging_group.command(name="disable", description="Stop logging a category")
-    @app_commands.describe(category="Which category to turn off")
-    @app_commands.choices(category=CATEGORY_CHOICES)
-    @manager_or_permission("manage_guild")
-    async def logging_disable(self, interaction: discord.Interaction, category: app_commands.Choice[str]):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        self.bot.db.disable_log_category(interaction.guild.id, category.value)
-        await interaction.response.send_message(f"**{category.name}** logging is now off.")
+    logging_group = app_commands.Group(name="logging", description="Configure server activity logging", default_permissions=discord.Permissions(manage_guild=True))
 
     @logging_group.command(name="status", description="Show current logging configuration")
     @manager_or_permission("manage_guild")
@@ -242,27 +218,6 @@ class LoggingCog(commands.Cog, name="Logging"):
         embed = discord.Embed(title="Logging configuration", description="\n".join(lines), color=_COLOR_NEUTRAL)
         await interaction.response.send_message(embed=embed)
 
-    @logging_group.command(name="ignore", description="Stop message-log events from a specific channel")
-    @app_commands.describe(channel="Channel to ignore for message edit/delete logging")
-    @manager_or_permission("manage_guild")
-    async def logging_ignore(self, interaction: discord.Interaction, channel: discord.TextChannel):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        self.bot.db.add_ignored_log_channel(interaction.guild.id, channel.id)
-        await interaction.response.send_message(f"{channel.mention} will no longer show up in message logs.")
-
-    @logging_group.command(name="unignore", description="Resume message-log events from a channel")
-    @app_commands.describe(channel="Channel to stop ignoring")
-    @manager_or_permission("manage_guild")
-    async def logging_unignore(self, interaction: discord.Interaction, channel: discord.TextChannel):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        removed = self.bot.db.remove_ignored_log_channel(interaction.guild.id, channel.id)
-        msg = f"{channel.mention} is no longer ignored." if removed else f"{channel.mention} wasn't ignored."
-        await interaction.response.send_message(msg)
-
     @logging_group.command(name="setup", description="Auto-create any missing log channels and wire them up")
     @app_commands.describe(
         under="Optional category to create the new channels under",
@@ -276,7 +231,7 @@ class LoggingCog(commands.Cog, name="Logging"):
         overwrite: bool = False,
     ):
         """One-shot setup for people who don't want to hand-create the
-        private 🔒┊<category>-logs channels and run /logging channel repeatedly.
+        private 🔒┊<category>-logs channels and pick each one on the dashboard's Logging page.
         Existing bare-name automatic channels are renamed and reused where
         possible; custom configured channels are left alone unless overwrite
         is explicitly requested."""
@@ -383,7 +338,7 @@ class LoggingCog(commands.Cog, name="Logging"):
         if target is None:
             await interaction.response.send_message(
                 f"**{category.name}** has no log channel configured, and you didn't pick one. "
-                f"Run `/logging channel` first or pass a `channel` here.",
+                f"Pick one on the dashboard's Logging page first, or pass a `channel` here.",
                 ephemeral=True,
             )
             return

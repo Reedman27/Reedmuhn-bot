@@ -1,0 +1,4 @@
+{# "What happened to the last request" line. Usage: {% set last = request_status(guild_id, "table") %}{% include "_last_request.html" %} #}
+{% if last %}
+<p class="hint" role="status">Last request ({{ last.when }}): <span class="job-status job-{{ 'completed' if last.status == 'completed' else ('failed' if last.status == 'failed' else 'queued') }}">{{ last.label }}</span>{% if last.error %}: {{ last.error }}{% endif %}{% if last.status == 'queued' %}. If this doesn't change after a refresh, the bot may be offline.{% endif %}</p>
+{% endif %}

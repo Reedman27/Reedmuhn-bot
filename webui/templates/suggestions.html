@@ -2,6 +2,7 @@
 {% block title %}Suggestions · ReedMuhn Bot{% endblock %}
 {% block content %}
 <h1>💡 Suggestions</h1>
+{% if request.state.guild_level|default('full') != 'staff' %}
 <section class="card">
 <form method="post" action="/guild/{{ guild_id }}/suggestions/config" class="stack-form">
 <label><input type="checkbox" name="enabled" value="on" {% if enabled %}checked{% endif %}> Enable suggestions</label>
@@ -10,7 +11,8 @@
 <button type="submit">Save Suggestions</button>
 </form>
 </section>
+{% endif %}{# settings above are full-access only; the server enforces it too #}
 <section class="card"><h2>Recent suggestions</h2>
-{% if suggestions %}{% for s in suggestions %}<div class="suggestion-item"><strong>#{{ s.id }}</strong> <span class="badge">{{ s.status }}</span><p>{{ s.content }}</p><small class="muted">by {{ s.author_id }} · {{ s.created_at }}</small><form method="post" action="/guild/{{ guild_id }}/suggestions/status" class="inline-form"><input type="hidden" name="suggestion_id" value="{{ s.id }}"><select name="status"><option value="pending">Pending</option><option value="approved">Approved</option><option value="denied">Denied</option></select><input name="reason" placeholder="Optional staff note" value="{{ s.reason or '' }}"><button type="submit">Update</button></form></div>{% endfor %}{% else %}<p class="muted">No suggestions yet.</p>{% endif %}
+{% if suggestions %}{% for s in suggestions %}<div class="suggestion-item"><strong>#{{ s.id }}</strong> <span class="badge">{{ s.status_label }}</span><p>{{ s.content }}</p><small class="muted">by {{ s.author_name }} · {{ s.created_at }}</small><form method="post" action="/guild/{{ guild_id }}/suggestions/status" class="inline-form"><input type="hidden" name="suggestion_id" value="{{ s.id }}"><select name="status" aria-label="New status for suggestion #{{ s.id }}"><option value="pending" {% if s.status == 'pending' %}selected{% endif %}>Waiting for review</option><option value="approved" {% if s.status == 'approved' %}selected{% endif %}>Approved</option><option value="denied" {% if s.status == 'denied' %}selected{% endif %}>Denied</option></select><input name="reason" placeholder="Optional staff note" value="{{ s.reason or '' }}"><button type="submit">Update</button></form></div>{% endfor %}{% else %}<p class="muted">No suggestions yet.</p>{% endif %}
 </section>
 {% endblock %}

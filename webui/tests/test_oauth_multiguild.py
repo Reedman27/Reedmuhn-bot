@@ -189,7 +189,7 @@ def test_changing_the_guild_id_in_a_post_cannot_cross_servers(discord, app_modul
     assert sel.headers["location"] == "/?error=no_permission"
     ok = client.post(f"/guild/{GUILD_A}/custom-commands/add",
                      data={"trigger": "fine", "response": "x", "_csrf_token": token})
-    assert ok.headers["location"] == f"/guild/{GUILD_A}/commands"
+    assert ok.headers["location"] == f"/guild/{GUILD_A}/commands?flash=saved"
 
 
 def test_guild_list_is_cached_not_fetched_on_every_request(discord, app_module):

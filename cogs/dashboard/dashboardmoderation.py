@@ -7,6 +7,7 @@ Discord API access and permission checks in the bot while still making the
 feature fully usable from the dashboard.
 """
 import asyncio
+import contextvars
 import datetime
 import logging
 import time
@@ -16,6 +17,7 @@ import discord
 from discord.ext import commands, tasks
 
 from core import scheduler
+from core.requester import MOD_ACTION_PERMISSION, check_requester
 from core.utils import format_duration, restore_stripped_roles
 
 logger = logging.getLogger("dashboardmoderation")
@@ -34,6 +36,12 @@ MOD_ACTION_LABELS = {
     "unmute_role": "unmuted",
     "timeout": "timed out",
     "untimeout": "had their timeout removed",
+}
+# Present-tense verbs for "X can't <verb> them" messages.
+MOD_ACTION_VERBS = {
+    "kick": "kick", "ban": "ban", "tempban": "temp-ban", "unban": "unban",
+    "mute_role": "mute", "unmute_role": "unmute", "timeout": "time out",
+    "untimeout": "remove the timeout of",
 }
 # Actions that take a duration_seconds value.
 TIMED_MOD_ACTIONS = {"tempban", "mute_role", "timeout"}
@@ -55,6 +63,15 @@ def _is_transient_discord_error(exc: Exception) -> bool:
         status = getattr(exc, "status", None)
         return status == 429 or (status is not None and status >= 500)
     return False
+
+
+# Who asked for the action being applied, where from, and the case number it
+# got. A ContextVar rather than an attribute on the cog: the dashboard poll
+# loop and /moderation slash commands run as separate asyncio tasks, each
+# with its own copy, so one can't overwrite the other's moderator mid-action.
+_ACTION_CONTEXT: contextvars.ContextVar[dict | None] = contextvars.ContextVar("mod_action_context", default=None)
+# Punishments get a case number, matching /moderation kick, tempban and mute.
+CASE_EVENTS = {"ban", "tempban", "kick", "timeout", "mute"}
 
 
 class TransientModActionError(Exception):
@@ -168,10 +185,14 @@ class DashboardModeration(commands.Cog):
         except Exception:
             logger.exception("failed to claim WebUI purge requests")
             return
-        for request_id, guild_id, channel_id, user_id, amount, reason in requests:
+        for request_id, guild_id, channel_id, user_id, amount, reason, requested_by in requests:
             try:
                 channel, error = await self._channel(guild_id, channel_id)
                 if channel is None:
+                    self.bot.db.complete_purge_request(request_id, error)
+                    continue
+                _requester, error = await check_requester(self.bot.db, channel.guild, requested_by, "manage_messages")
+                if error:
                     self.bot.db.complete_purge_request(request_id, error)
                     continue
                 deleted, breakdown = await self._purge(channel, amount, user_id, reason)
@@ -269,9 +290,12 @@ class DashboardModeration(commands.Cog):
         except Exception:
             logger.exception("failed to claim WebUI mod action requests")
             return
-        for request_id, guild_id, user_id, action, duration_seconds, reason in requests:
+        for request_id, guild_id, user_id, action, duration_seconds, reason, requested_by, source in requests:
             try:
-                error = await self._apply_mod_action(guild_id, user_id, action, duration_seconds, reason)
+                error = await self._apply_mod_action(
+                    guild_id, user_id, action, duration_seconds, reason,
+                    requested_by=requested_by, source=source,
+                )
                 if not error and action in {"kick", "ban", "tempban", "mute_role", "timeout"} and reason.startswith("Warnings:"):
                     self.bot.db.clear_automod_violations(guild_id, user_id)
                     self.bot.db.set_escalation_reset(guild_id, user_id)
@@ -309,12 +333,48 @@ class DashboardModeration(commands.Cog):
     async def before_poll_mod_actions(self):
         await self.bot.wait_until_ready()
 
-    async def _apply_mod_action(self, guild_id: int, user_id: int, action: str, duration_seconds: int | None, reason: str) -> str | None:
+    async def _apply_mod_action(self, guild_id: int, user_id: int, action: str, duration_seconds: int | None, reason: str,
+                                requested_by: int | None = None, source: str = "dashboard") -> str | None:
         """Applies one queued mod action. Returns an error string on
-        failure, or None on success."""
+        failure, or None on success.
+
+        Before acting, the person who asked (``requested_by``) is checked
+        against their *current* Discord permissions and role position, the
+        same rules as the slash commands (core/requester.py). Discord itself
+        only checks the bot.
+        """
         guild, error = await self._guild(guild_id)
         if guild is None:
             return error
+        if action not in MOD_ACTION_PERMISSION:
+            return f"Unknown mod action {action!r}."
+
+        if action in {"ban", "tempban", "unban"}:
+            # The target may have left (or, for unban, never be a member).
+            member = guild.get_member(user_id)
+            if member is None and action != "unban":
+                member, _ = await self._member(guild, user_id)
+        else:
+            member, error = await self._member(guild, user_id)
+            if member is None:
+                return error
+
+        # Escalations are authorised by the AutoMod policy an admin set; the
+        # warning's author still has to outrank the member.
+        permission = None if source == "escalation" else MOD_ACTION_PERMISSION[action]
+        requester, requester_error = await check_requester(
+            self.bot.db, guild, requested_by, permission, target=member,
+            verb=MOD_ACTION_VERBS[action],
+        )
+        if requester_error:
+            return requester_error
+        # Read by _history/_log so the case record names the real moderator.
+        _ACTION_CONTEXT.set({"actor": requested_by or 0, "source": source, "case": None})
+
+        if member is not None and action != "unban":
+            hierarchy_error = self._hierarchy_error(guild, member)
+            if hierarchy_error:
+                return f"Can't {MOD_ACTION_VERBS[action]} that member - {hierarchy_error}"
 
         if action == "ban":
             return await self._ban(guild, user_id, reason)
@@ -322,14 +382,6 @@ class DashboardModeration(commands.Cog):
             return await self._tempban(guild, user_id, duration_seconds, reason)
         if action == "unban":
             return await self._unban(guild, user_id, reason)
-
-        member, error = await self._member(guild, user_id)
-        if member is None:
-            return error
-
-        hierarchy_error = self._hierarchy_error(guild, member)
-        if hierarchy_error and action in {"kick", "timeout", "mute_role"}:
-            return f"Can't {action.replace('_', ' ')} that member - {hierarchy_error}"
 
         if action == "kick":
             return await self._kick(guild, member, reason)
@@ -457,10 +509,27 @@ class DashboardModeration(commands.Cog):
         return None
 
     def _history(self, guild_id: int, user_id: int, event_type: str, reason: str, details: str | None = None) -> None:
-        # actor_id 0 is the same "issued from the dashboard" sentinel used
-        # by the WebUI's add-warn route - there's no per-admin dashboard
-        # login to attribute it to a specific Discord user.
-        self.bot.db.record_member_history(guild_id, user_id, event_type, 0, reason, details)
+        # actor_id is the person who asked; 0 = "dashboard, unknown person"
+        # (the development password login).
+        ctx = _ACTION_CONTEXT.get() or {}
+        is_case = event_type in CASE_EVENTS
+        result = self.bot.db.record_member_history(
+            guild_id, user_id, event_type, ctx.get("actor", 0), reason, details, is_case=is_case)
+        if is_case and ctx:
+            ctx["case"] = result
+
+    async def run_mod_action(self, guild_id: int, user_id: int, action: str, duration_seconds: int | None,
+                             reason: str, requested_by: int, source: str = "discord") -> tuple[str | None, int | None]:
+        """The one implementation behind both the dashboard queue and the
+        /moderation ban, unban, timeout and untimeout commands. Returns
+        (error, case_number); error is None on success."""
+        try:
+            error = await self._apply_mod_action(guild_id, user_id, action, duration_seconds, reason,
+                                                 requested_by=requested_by, source=source)
+        except TransientModActionError as exc:
+            return f"Discord had a temporary problem ({exc}). Nothing was changed; try again in a moment.", None
+        ctx = _ACTION_CONTEXT.get() or {}
+        return error, ctx.get("case")
 
     async def _log(self, guild: discord.Guild, action_label: str, user_id: int, reason: str) -> None:
         logging_cog = self.bot.get_cog("Logging")
@@ -468,12 +537,17 @@ class DashboardModeration(commands.Cog):
             return
         member = guild.get_member(user_id)
         target_desc = f"{member.mention} ({member})" if member else f"<@{user_id}> ({user_id})"
+        prefix = "" if (_ACTION_CONTEXT.get() or {}).get("source") == "discord" else "Dashboard: "
+        action_label = action_label[:1].upper() + action_label[1:] if not prefix else action_label
         embed = discord.Embed(
-            description=f"**Dashboard: {action_label}** - {target_desc}",
+            description=f"**{prefix}{action_label}** - {target_desc}",
             color=discord.Color.orange(),
             timestamp=discord.utils.utcnow(),
         )
-        embed.add_field(name="Moderator", value="Dashboard", inline=True)
+        ctx = _ACTION_CONTEXT.get() or {}
+        actor = ctx.get("actor", 0)
+        via = "" if ctx.get("source") == "discord" else " via dashboard"
+        embed.add_field(name="Moderator", value=f"<@{actor}>{via}" if actor else "Dashboard", inline=True)
         if reason:
             embed.add_field(name="Reason", value=reason, inline=True)
         embed.set_footer(text=f"User ID: {user_id}")

@@ -5,7 +5,7 @@ Members take turns posting the next whole number in the counting channel.
 A wrong number, or posting twice in a row, sends the count back to 0.
 
 Server saves (optional, switched on per server from the WebUI or
-/counting save-config): the whole server earns one save each time the count
+the dashboard's Counting page): the whole server earns one save each time the count
 reaches a multiple of the save interval (50 by default, so at 50, 100,
 150...). After a reset the server has to climb back up to the interval to
 earn another. When a mistake happens and the server has a save banked, the
@@ -15,7 +15,6 @@ All of the rules live in Db.apply_count_attempt so a message is judged and
 stored in one step; this cog only reads messages and reports the outcome.
 """
 import re
-from typing import Optional
 
 import discord
 from discord import app_commands
@@ -75,8 +74,8 @@ class Counting(commands.Cog):
         state = self.bot.db.get_counting(interaction.guild.id)
         if state is None or not state["saves_enabled"]:
             await interaction.response.send_message(
-                "Counting saves are turned off in this server. An admin can turn them on with "
-                "`/counting save-config` or from the dashboard.",
+                "Counting saves are turned off in this server. An admin can turn them on from the Counting "
+                "page on the dashboard.",
                 ephemeral=True,
             )
             return
@@ -92,48 +91,6 @@ class Counting(commands.Cog):
                 f"**{to_next}** more to reach the next one (at {current + to_next})."
             )
         await interaction.response.send_message("\n".join(lines))
-
-    @counting.command(name="save-config", description="Turn counting saves on or off and tune them")
-    @app_commands.describe(
-        enabled="Turn server saves on or off",
-        interval="Earn one save each time the count reaches a multiple of this (default 50)",
-        cap="Most saves the server can bank at once (default 3)",
-    )
-    @manager_or_permission("manage_guild")
-    async def save_config(
-        self,
-        interaction: discord.Interaction,
-        enabled: Optional[bool] = None,
-        interval: Optional[app_commands.Range[int, 1, 1_000_000]] = None,
-        cap: Optional[app_commands.Range[int, 0, 100]] = None,
-    ):
-        if not await self._need_guild(interaction):
-            return
-        db = self.bot.db
-        guild_id = interaction.guild.id
-        state = db.get_counting(guild_id)
-        if enabled is None and interval is None and cap is None:
-            await interaction.response.send_message(
-                "Nothing to change - pass `enabled`, `interval` or `cap`.", ephemeral=True
-            )
-            return
-        if interval is not None or cap is not None:
-            db.set_save_settings(
-                guild_id,
-                interval if interval is not None else (state["save_milestone"] if state else 50),
-                cap if cap is not None else (state["max_saves"] if state else 3),
-            )
-        if enabled is not None:
-            db.set_saves_enabled(guild_id, enabled)
-        state = db.get_counting(guild_id)
-        db.record_bot_event(
-            "counting.save_config", guild_id, interaction.user.id, None,
-            f"enabled={state['saves_enabled']} interval={state['save_milestone']} cap={state['max_saves']}",
-        )
-        await interaction.response.send_message(
-            f"Saves are **{'on' if state['saves_enabled'] else 'off'}**. "
-            f"One is earned every **{state['save_milestone']}** numbers, up to **{state['max_saves']}** banked."
-        )
 
     @counting.command(name="highscorealerts", description="Toggle the new high score announcement")
     @app_commands.describe(enabled="Announce a new high score in the counting channel")

@@ -13,7 +13,7 @@
                 <td><code>{{ trigger }}</code></td>
                 <td>{{ response }}</td>
                 <td>
-                    <form method="post" action="/guild/{{ guild_id }}/custom-commands/delete" class="inline">
+                    <form method="post" action="/guild/{{ guild_id }}/custom-commands/delete" class="inline" data-confirm="Delete this custom command? Its text can't be recovered.">
                         <input type="hidden" name="trigger" value="{{ trigger }}">
                         <button type="submit" class="danger">Delete</button>
                     </form>

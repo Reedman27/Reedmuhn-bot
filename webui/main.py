@@ -388,6 +388,24 @@ def _is_local_admin(request: Request) -> bool:
     return request.session.get("auth_mode") == "local-password" and not OAUTH_CONFIGURED
 
 
+def _requester_id(request: Request) -> Optional[int]:
+    """Discord ID to store as ``requested_by`` on queued moderation work.
+
+    The bot re-checks this person's permissions and role position before
+    acting (core/requester.py). The development password login (no OAuth
+    configured) is stored as 0, "the instance operator". None means "unknown",
+    which the bot refuses to act on.
+    """
+    from core.requester import LOCAL_OPERATOR_ID, requester_id_from_identity
+
+    if _is_local_admin(request):
+        return LOCAL_OPERATOR_ID
+    user_id, _username = _current_identity(request)
+    if user_id == "local":
+        return None
+    return requester_id_from_identity(user_id)
+
+
 # What the "staff" access level can reach. Everything else (settings, automod,
 # emergency tools, integrations, access control...) is full-access only.
 # Pages are GET sections; actions are "section/sub" POST paths.
@@ -486,6 +504,7 @@ async def _fetch_guild_access(session_id: str) -> Optional[list[dict]]:
             accessible.append({
                 "id": gid_raw, "name": str(guild.get("name", "")),
                 "level": level, "can_grant": can_grant,
+                "owner": guild.get("owner") is True,
             })
     return accessible
 
@@ -502,7 +521,8 @@ async def discord_guild_access(request: Request) -> list[dict]:
     if not isinstance(session_id, str):
         return []
     if _is_local_admin(request):
-        return [{"id": str(gid), "name": name, "level": "full", "can_grant": True} for gid, name in db.list_bot_guilds()]
+        return [{"id": str(gid), "name": name, "level": "full", "can_grant": True, "owner": True}
+                for gid, name in db.list_bot_guilds()]
 
     cached = _guild_cache.get(session_id)
     if cached and time.monotonic() - cached[0] < GUILD_CACHE_TTL:
@@ -565,6 +585,9 @@ async def require_auth(request: Request):
             return RedirectResponse("/?error=no_permission", status_code=303)
         request.state.guild_level = entry.get("level", "full")
         request.state.can_grant_access = bool(entry.get("can_grant"))
+        # The Discord owner of this server (or the development password
+        # login, which operates the whole instance).
+        request.state.is_guild_owner = bool(entry.get("owner"))
         if request.state.guild_level == "staff":
             rest = parts[3] if len(parts) > 3 else ""
             section, _, sub = rest.partition("/")
@@ -602,6 +625,72 @@ def parse_message_reference(raw: str) -> tuple[Optional[int], Optional[int]]:
 
 def validate_role(guild_id: int, role_id: int) -> bool:
     return any(rid == role_id for rid, _name, _pos in db.list_bot_roles(guild_id))
+
+
+def auto_grant_role_problems(guild_id: int) -> dict[int, str]:
+    """{role_id: reason} for cached roles the bot must not hand out
+    automatically (reaction roles, verification, autorole): @everyone,
+    integration-managed roles, and roles with moderation/admin permissions.
+    See core/roles.py. The bot re-checks with live data before granting."""
+    from core.roles import cached_role_problem
+
+    problems = {}
+    for row in db.list_bot_roles_full(guild_id):
+        problem = cached_role_problem(guild_id, row)
+        if problem:
+            problems[row[0]] = problem
+    return problems
+
+
+templates.env.globals["auto_grant_role_problems"] = auto_grant_role_problems
+
+JOB_STATUS_LABELS = {
+    "queued": "Waiting for the bot",
+    "retrying": "Retrying",
+    "completed": "Done",
+    "partial": "Partly done",
+    "failed": "Failed",
+}
+
+
+def dashboard_jobs(guild_id: int, *kinds: str, limit: int = 8) -> list[dict]:
+    """Recent dashboard_jobs rows for a page's "Recent requests" panel
+    (templates/_jobs.html)."""
+    jobs = db.recent_dashboard_jobs(guild_id, kinds, limit)
+    for job in jobs:
+        job["label"] = JOB_STATUS_LABELS.get(job["status"], job["status"])
+        job["when"] = datetime.fromtimestamp(job["created_at"]).strftime("%Y-%m-%d %H:%M")
+    return jobs
+
+
+def request_status(guild_id: int, table: str) -> Optional[dict]:
+    """The latest row of a dashboard request table, for a "Last request" line
+    (templates/_last_request.html)."""
+    row = db.latest_request_status(table, guild_id)
+    if row:
+        row["when"] = datetime.fromtimestamp(row["created_at"]).strftime("%Y-%m-%d %H:%M")
+        row["label"] = {"queued": "Waiting for the bot", "processing": "In progress", "completed": "Done",
+                        "failed": "Failed"}.get(row["status"], row["status"])
+    return row
+
+
+BOT_OFFLINE_AFTER_SECONDS = 180
+
+
+def bot_status() -> dict:
+    """{"state": "online" | "offline" | "unknown", "minutes": n} from the
+    bot's heartbeat row. "unknown" means the bot has never written one (for
+    example a brand-new install, or an older bot version)."""
+    last_seen = db.bot_last_seen()
+    if last_seen is None:
+        return {"state": "unknown", "minutes": None}
+    age = max(0, int(time.time()) - last_seen)
+    return {"state": "online" if age <= BOT_OFFLINE_AFTER_SECONDS else "offline", "minutes": age // 60}
+
+
+templates.env.globals["bot_status"] = bot_status
+templates.env.globals["dashboard_jobs"] = dashboard_jobs
+templates.env.globals["request_status"] = request_status
 
 
 def member_label(guild_id: int, user_id: int) -> str:
@@ -930,10 +1019,29 @@ async def switch_guild(request: Request):
 # Permissions the bot's features lean on, so the overview can say which ones
 # the bot is missing in this server (Administrator covers all of them).
 BOT_IMPORTANT_PERMISSIONS = (
+    ("View Channels", 1 << 10), ("Send Messages", 1 << 11), ("Embed Links", 1 << 14),
+    ("Add Reactions", 1 << 6), ("Read Message History", 1 << 16),
     ("Manage Roles", 1 << 28), ("Manage Channels", 1 << 4), ("Kick Members", 1 << 1),
     ("Ban Members", 1 << 2), ("Moderate Members", 1 << 40), ("Manage Messages", 1 << 13),
-    ("View Audit Log", 1 << 7), ("Move Members", 1 << 24),
+    ("View Audit Log", 1 << 7), ("Move Members", 1 << 24), ("Manage Server", 1 << 5),
 )
+# What breaks without each one, for the permission check on Quickstart.
+BOT_PERMISSION_USES = {
+    "View Channels": "seeing channels at all",
+    "Send Messages": "every message the bot posts",
+    "Embed Links": "menus, logs and most replies",
+    "Add Reactions": "reaction-role menus and polls",
+    "Read Message History": "reaction roles on older messages, purges",
+    "Manage Roles": "autorole, reaction roles, verification, mutes",
+    "Manage Channels": "lockdowns, temp voice, auto-created log channels",
+    "Kick Members": "kicks and Anti-Nuke kicks",
+    "Ban Members": "bans, tempbans and Anti-Nuke",
+    "Moderate Members": "timeouts",
+    "Manage Messages": "purges and AutoMod deleting messages",
+    "View Audit Log": "Anti-Nuke and moderation logs",
+    "Move Members": "music and temp voice",
+    "Manage Server": "invite tracking and revoking invites",
+}
 
 
 def missing_bot_permissions(bot_permissions: int) -> list[str]:
@@ -942,6 +1050,50 @@ def missing_bot_permissions(bot_permissions: int) -> list[str]:
     if not bot_permissions or bot_permissions & (1 << 3):
         return []
     return [name for name, bit in BOT_IMPORTANT_PERMISSIONS if not bot_permissions & bit]
+
+
+def setup_checklist(guild_id: int) -> dict:
+    """Live first-run checklist for Quickstart and the Overview summary.
+    Each step: key, title, why, done (bool), href. Plus missing bot
+    permissions and which protections are off."""
+    automod = db.get_automod_config(guild_id)
+    raid = db.get_raid_config(guild_id)
+    antinuke = db.get_antinuke_config(guild_id)
+    cfg = db.get_guild_config(guild_id)
+    verification = db.get_verification_config(guild_id)
+    logging_on = any(db.get_log_channel(guild_id, category) for category, *_rest in LOG_CATEGORIES)
+    info = db.get_guild_info(guild_id)
+    missing = missing_bot_permissions(info["bot_permissions"])
+    base = f"/guild/{guild_id}"
+    steps = [
+        {"key": "permissions", "title": "Give the bot the permissions it needs",
+         "why": ("The bot hasn't reported its permissions yet. Check again once it's online." if not info["bot_permissions"]
+                 else "Missing: " + ", ".join(missing) if missing else "The bot has everything its features use."),
+         "done": bool(info["bot_permissions"]) and not missing, "href": f"{base}/quickstart#permissions"},
+        {"key": "logging", "title": "Turn on logging",
+         "why": "See deleted messages, joins, bans and AutoMod actions in a private channel.",
+         "done": logging_on, "href": f"{base}/logging"},
+        {"key": "automod", "title": "Turn on AutoMod",
+         "why": "Removes spam, invite links and banned words automatically.",
+         "done": bool(automod["enabled"]), "href": f"{base}/automod"},
+        {"key": "raid", "title": "Turn on Raid Detection",
+         "why": "Notices when lots of accounts join at once.",
+         "done": bool(raid["enabled"]), "href": f"{base}/raid"},
+        {"key": "antinuke", "title": "Turn on Anti-Nuke",
+         "why": "Stops a hacked staff account deleting channels and roles.",
+         "done": bool(antinuke["enabled"]), "href": f"{base}/antinuke"},
+        {"key": "welcome", "title": "Welcome new members",
+         "why": "A welcome message, an autorole or a Verify button.",
+         "done": bool((cfg["welcome_channel_id"] and cfg["welcome_message"]) or cfg["autorole_id"] or verification["enabled"]),
+         "href": f"{base}/welcome"},
+    ]
+    protections_off = [s["title"].replace("Turn on ", "") for s in steps if s["key"] in ("automod", "raid", "antinuke") and not s["done"]]
+    return {
+        "steps": steps, "done": sum(1 for s in steps if s["done"]), "total": len(steps),
+        "missing_permissions": [(name, BOT_PERMISSION_USES.get(name, "")) for name in missing],
+        "bot_permissions_known": bool(info["bot_permissions"]),
+        "protections_off": protections_off,
+    }
 
 
 @app.get("/guild/{guild_id}")
@@ -983,7 +1135,7 @@ async def overview(request: Request, guild_id: int):
         "missing_bot_perms": missing_bot_permissions(info["bot_permissions"]),
     }
     return render(
-        request, "overview.html", guild_id, "overview",
+        request, "overview.html", guild_id, "overview", checklist=setup_checklist(guild_id),
         stats=stats, analytics_stats=analytics_stats, activity_days=activity_days, server_info=server_info,
     )
 
@@ -1126,7 +1278,8 @@ def scan_guild_permissions(guild_id: int) -> list[dict]:
     return findings
 
 
-def queue_warn_escalation_if_due(guild_id: int, user_id: int, latest_reason: str) -> None:
+def queue_warn_escalation_if_due(guild_id: int, user_id: int, latest_reason: str,
+                                 requested_by: Optional[int] = None) -> None:
     """Mirrors AutoMod.apply_warn_escalation on the bot side, run from the
     WebUI process instead: checks a freshly-added manual warning against
     the same escalation tiers configured on the Automod tab, using the
@@ -1137,7 +1290,10 @@ def queue_warn_escalation_if_due(guild_id: int, user_id: int, latest_reason: str
     like the moderation tab's own action buttons.
     """
     cfg = db.get_automod_config(guild_id)
-    since = int(time.time()) - cfg["violation_window_seconds"]
+    # Same rule as the bot: a window of 0 (the default) means warnings never
+    # expire. Subtracting 0 from "now" used to count nothing, so dashboard
+    # warnings never escalated with the default settings.
+    since = db.violation_window_start(cfg, int(time.time()))
     recent = db.count_recent_escalation_warnings(guild_id, user_id, since)
     tiers = db.list_automod_escalation_tiers(guild_id)
     # Exact match only (not "past every tier") - manual warns are a
@@ -1155,7 +1311,11 @@ def queue_warn_escalation_if_due(guild_id: int, user_id: int, latest_reason: str
         return
     if tier["action"] not in MOD_ACTION_LABELS:
         return
-    db.queue_mod_action(guild_id, user_id, tier["action"], tier["duration_seconds"], reason)
+    # source='escalation': the bot checks that the warning's author ranks
+    # above the member, but not a specific permission (the escalation policy
+    # set by an admin is what authorises the punishment).
+    db.queue_mod_action(guild_id, user_id, tier["action"], tier["duration_seconds"], reason,
+                        requested_by=requested_by, source="escalation")
 
 
 MUTE_PRESETS = {

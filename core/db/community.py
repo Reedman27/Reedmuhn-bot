@@ -111,7 +111,7 @@ class CommunityMixin:
             """SELECT welcome_channel_id, welcome_message, autorole_id, birthday_channel_id, welcome_card_enabled, muted_role_id,
                       muted_deny_send_messages, muted_deny_reactions, muted_deny_threads,
                       muted_deny_connect, muted_deny_speak, muted_deny_stream, muted_deny_view_channel,
-                      sticky_roles_enabled, muted_strip_roles
+                      sticky_roles_enabled, muted_strip_roles, goodbye_channel_id, goodbye_message
                FROM guild_config WHERE guild_id = ?""",
             (guild_id,),
         )
@@ -133,6 +133,8 @@ class CommunityMixin:
                 "muted_deny_view_channel": False,
                 "sticky_roles_enabled": False,
                 "muted_strip_roles": True,
+                "goodbye_channel_id": None,
+                "goodbye_message": None,
             }
         return {
             "welcome_channel_id": row[0],
@@ -150,6 +152,8 @@ class CommunityMixin:
             "muted_deny_view_channel": bool(row[12]),
             "sticky_roles_enabled": bool(row[13]),
             "muted_strip_roles": bool(row[14]),
+            "goodbye_channel_id": row[15],
+            "goodbye_message": row[16],
         }
 
     def set_muted_role(self, guild_id: int, role_id: int) -> None:
@@ -388,22 +392,25 @@ class CommunityMixin:
         except Exception:
             self.conn.rollback()
             raise
-    def queue_purge_request(self, guild_id: int, channel_id: int, user_id: int | None, amount: int, reason: str) -> int:
+    def queue_purge_request(self, guild_id: int, channel_id: int, user_id: int | None, amount: int, reason: str,
+                            requested_by: int | None = None) -> int:
         cur = self.conn.execute(
             """INSERT INTO dashboard_purge_requests
-               (guild_id, channel_id, user_id, amount, reason, status, created_at)
-               VALUES (?, ?, ?, ?, ?, 'queued', ?)""",
-            (guild_id, channel_id, user_id, amount, reason, int(time.time())),
+               (guild_id, channel_id, user_id, amount, reason, status, created_at, requested_by)
+               VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)""",
+            (guild_id, channel_id, user_id, amount, reason, int(time.time()), requested_by),
         )
         self.conn.commit()
         return int(cur.lastrowid)
 
     def claim_purge_requests(self, limit: int = 10) -> list[tuple[int, int, int, int | None, int, str]]:
         limit = max(1, min(int(limit), 100))
+        self.expire_stale_requests()
         self.conn.execute("BEGIN IMMEDIATE")
         try:
             rows = self.conn.execute(
-                "SELECT id, guild_id, channel_id, user_id, amount, reason FROM dashboard_purge_requests WHERE status = 'queued' ORDER BY id LIMIT ?",
+                "SELECT id, guild_id, channel_id, user_id, amount, reason, requested_by FROM dashboard_purge_requests "
+                "WHERE status = 'queued' ORDER BY id LIMIT ?",
                 (limit,),
             ).fetchall()
             ids = [row[0] for row in rows]

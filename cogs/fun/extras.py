@@ -13,7 +13,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from core import utils
-from core.safe_feed import fetch_feed_bytes, validate_feed_url
+from core.safe_feed import fetch_feed_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -328,49 +328,6 @@ class Extras(commands.Cog):
         embed = discord.Embed(title="💰 Richest Members", description="\n".join(lines), color=discord.Color.gold())
         await interaction.response.send_message(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
-    @extras.command(name="levelconfig", description="Configure level-up announcements")
-    @app_commands.describe(
-        enabled="Announce level-ups at all",
-        channel="Channel to post in (leave empty to post wherever they leveled up)",
-        message="Message template - {user}, {level}, {server} are replaced",
-    )
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def levelconfig(
-        self,
-        interaction: discord.Interaction,
-        enabled: bool | None = None,
-        channel: discord.TextChannel | None = None,
-        message: str | None = None,
-    ):
-        current = self.db.get_extras_level_config(interaction.guild_id)
-        new_enabled = current["enabled"] if enabled is None else enabled
-        new_channel_id = current["channel_id"] if channel is None else channel.id
-        new_message = current["message"] if message is None else message
-        self.db.set_extras_level_config(interaction.guild_id, new_enabled, new_channel_id, new_message)
-        where = f"<#{new_channel_id}>" if new_channel_id else "wherever the member leveled up"
-        await interaction.response.send_message(
-            f"✅ Level-up announcements are **{'on' if new_enabled else 'off'}**, posting in {where}.\nMessage: {new_message}",
-            ephemeral=True,
-        )
-
-    @extras.command(name="levelrole-add", description="Grant a role automatically when members reach a level")
-    @app_commands.describe(level="Level required", role="Role to grant")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def levelrole_add(self, interaction: discord.Interaction, level: app_commands.Range[int, 1, 10000], role: discord.Role):
-        if role >= interaction.guild.me.top_role:
-            return await interaction.response.send_message("I can't assign a role positioned above or equal to my own top role.", ephemeral=True)
-        self.db.set_extras_level_role(interaction.guild_id, level, role.id)
-        await interaction.response.send_message(f"✅ Members reaching level **{level}** will now be given {role.mention}.", ephemeral=True)
-
-    @extras.command(name="levelrole-remove", description="Remove a level role reward")
-    @app_commands.describe(level="Level to remove the reward from")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def levelrole_remove(self, interaction: discord.Interaction, level: app_commands.Range[int, 1, 10000]):
-        if self.db.remove_extras_level_role(interaction.guild_id, level):
-            await interaction.response.send_message(f"🗑️ Removed the level **{level}** role reward.", ephemeral=True)
-        else:
-            await interaction.response.send_message(f"No role reward is set for level {level}.", ephemeral=True)
-
     @extras.command(name="levelrole-list", description="List level role rewards")
     async def levelrole_list(self, interaction: discord.Interaction):
         rows = self.db.list_extras_level_roles(interaction.guild_id)
@@ -380,36 +337,6 @@ class Extras(commands.Cog):
             "\n".join(f"Level **{level}** → <@&{role_id}>" for level, role_id in rows),
             allowed_mentions=discord.AllowedMentions.none(),
         )
-
-    @extras.command(name="noxpchannel-add", description="Stop a channel from earning XP")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def noxpchannel_add(self, interaction: discord.Interaction, channel: discord.TextChannel):
-        self.db.add_extras_noxp_channel(interaction.guild_id, channel.id)
-        await interaction.response.send_message(f"✅ {channel.mention} no longer earns XP.", ephemeral=True)
-
-    @extras.command(name="noxpchannel-remove", description="Let a channel earn XP again")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def noxpchannel_remove(self, interaction: discord.Interaction, channel: discord.TextChannel):
-        if self.db.remove_extras_noxp_channel(interaction.guild_id, channel.id):
-            await interaction.response.send_message(f"✅ {channel.mention} earns XP again.", ephemeral=True)
-        else:
-            await interaction.response.send_message(f"{channel.mention} wasn't excluded.", ephemeral=True)
-
-    @extras.command(name="boostrole-add", description="Give a role a message-XP multiplier")
-    @app_commands.describe(role="Role to boost", multiplier="e.g. 1.5 for +50% XP, 2 for double XP")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def boostrole_add(self, interaction: discord.Interaction, role: discord.Role, multiplier: app_commands.Range[float, 1.0, 10.0]):
-        self.db.set_extras_xp_boost_role(interaction.guild_id, role.id, multiplier)
-        await interaction.response.send_message(f"✅ {role.mention} now earns **{multiplier}x** message XP.", ephemeral=True)
-
-    @extras.command(name="boostrole-remove", description="Remove a role's XP multiplier")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def boostrole_remove(self, interaction: discord.Interaction, role: discord.Role):
-        if self.db.remove_extras_xp_boost_role(interaction.guild_id, role.id):
-            await interaction.response.send_message(f"🗑️ Removed {role.mention}'s XP boost.", ephemeral=True)
-        else:
-            await interaction.response.send_message(f"{role.mention} doesn't have a boost set.", ephemeral=True)
-
 
     @extras.command(name="giveaway", description="Start a giveaway")
     @app_commands.checks.has_permissions(manage_guild=True)
@@ -443,57 +370,6 @@ class Extras(commands.Cog):
             )
             return
         await interaction.response.send_message("Giveaway ended." if ok else "Giveaway not found or already ended.", ephemeral=True)
-
-    @extras.command(name="counter", description="Configure a live server counter voice channel")
-    @app_commands.checks.has_permissions(manage_channels=True)
-    async def counter(self, interaction: discord.Interaction, kind: str, channel: discord.VoiceChannel):
-        kind = kind.lower()
-        if kind not in {"members", "online", "bots", "channels"}:
-            return await interaction.response.send_message("Kind must be members, online, bots, or channels.", ephemeral=True)
-        self.db.conn.execute(
-            "INSERT INTO extras_counters(guild_id,channel_id,kind) VALUES(?,?,?) ON CONFLICT(guild_id,kind) DO UPDATE SET channel_id=excluded.channel_id",
-            (interaction.guild_id, channel.id, kind),
-        )
-        self.db.conn.commit()
-        await interaction.response.send_message(f"Counter configured for **{kind}**.", ephemeral=True)
-
-    @extras.command(name="twitch-add", description="Add a Twitch channel notification")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def twitch_add(self, interaction: discord.Interaction, username: str, channel: discord.TextChannel):
-        self.db.conn.execute(
-            "INSERT INTO extras_twitch(guild_id,username,channel_id,last_live) VALUES(?,?,?,0) ON CONFLICT(guild_id,username) DO UPDATE SET channel_id=excluded.channel_id",
-            (interaction.guild_id, username.lower().strip(), channel.id),
-        )
-        self.db.conn.commit()
-        await interaction.response.send_message(f"Added Twitch notifications for **{username}**.", ephemeral=True)
-
-    @extras.command(name="twitch-remove", description="Remove a Twitch channel notification")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def twitch_remove(self, interaction: discord.Interaction, username: str):
-        cur = self.db.conn.execute("DELETE FROM extras_twitch WHERE guild_id=? AND username=?", (interaction.guild_id, username.lower().strip()))
-        self.db.conn.commit()
-        await interaction.response.send_message("Removed." if cur.rowcount else "Not found.", ephemeral=True)
-
-    @extras.command(name="feed-add", description="Add an RSS or Atom feed")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def feed_add(self, interaction: discord.Interaction, url: str, channel: discord.TextChannel):
-        try:
-            url = validate_feed_url(url)
-        except ValueError as exc:
-            return await interaction.response.send_message(str(exc), ephemeral=True)
-        self.db.conn.execute(
-            "INSERT INTO extras_feeds(guild_id,url,channel_id,last_id) VALUES(?,?,?,?) ON CONFLICT(guild_id,url) DO UPDATE SET channel_id=excluded.channel_id",
-            (interaction.guild_id, url, channel.id, ""),
-        )
-        self.db.conn.commit()
-        await interaction.response.send_message("Feed added.", ephemeral=True)
-
-    @extras.command(name="feed-remove", description="Remove an RSS or Atom feed")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def feed_remove(self, interaction: discord.Interaction, url: str):
-        cur = self.db.conn.execute("DELETE FROM extras_feeds WHERE guild_id=? AND url=?", (interaction.guild_id, url))
-        self.db.conn.commit()
-        await interaction.response.send_message("Removed." if cur.rowcount else "Not found.", ephemeral=True)
 
     async def _end_giveaway(self, message_id):
         # Claim the giveaway atomically before doing any Discord work. The

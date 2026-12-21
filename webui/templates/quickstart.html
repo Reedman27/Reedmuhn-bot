@@ -15,15 +15,36 @@
   <p class="hint">Settings pages are hidden for staff. Ask the owner if you need something changed.</p>
 </section>
 {% else %}
-<section class="card">
-  <h2>Get running in 10 minutes</h2>
-  <ol>
-    <li><strong>Pick who sees this dashboard.</strong> <a href="/guild/{{ guild_id }}/access">Dashboard Access</a>: leave it open to Administrators, or narrow it to just you. Add moderators as <em>Staff</em>.</li>
-    <li><strong>Turn on logging.</strong> <a href="/guild/{{ guild_id }}/logging">Logging</a> &rarr; auto-create channels so you can see what happens.</li>
-    <li><strong>Protect the server.</strong> <a href="/guild/{{ guild_id }}/automod">AutoMod</a>, <a href="/guild/{{ guild_id }}/raid">Raid Detection</a> and <a href="/guild/{{ guild_id }}/antinuke">Anti-Nuke</a>.</li>
-    <li><strong>Welcome people.</strong> <a href="/guild/{{ guild_id }}/welcome">Welcome &amp; Roles</a> and <a href="/guild/{{ guild_id }}/verification">Verification</a>.</li>
-    <li><strong>Add what you want.</strong> Tickets, reaction roles, leveling, music... everything else is optional and lives in the menu on the left.</li>
+<section class="card" aria-labelledby="qs-steps">
+  <h2 id="qs-steps">Get started: {{ checklist.done }} of {{ checklist.total }} done</h2>
+  <p class="hint">Each step checks the real settings, so it ticks itself off once you've done it. None of this is required: it's what most servers want first.</p>
+  <ol class="checklist">
+  {% for step in checklist.steps %}
+    <li class="{{ 'done' if step.done else 'todo' }}">
+      <span class="check" aria-hidden="true">{{ "✅" if step.done else "⬜" }}</span>
+      <a href="{{ step.href }}"><strong>{{ step.title }}</strong></a>
+      <span class="sr-only">{{ "(done)" if step.done else "(not done yet)" }}</span>
+      <span class="hint">{{ step.why }}</span>
+    </li>
+  {% endfor %}
   </ol>
+  <p class="hint">Also worth a look: <a href="/guild/{{ guild_id }}/access">Dashboard Access</a> (who can open this dashboard; add moderators as <em>Staff</em>), and <a href="/guild/{{ guild_id }}/reactionroles">Reaction Roles</a>, tickets, leveling and music in the menu.</p>
+</section>
+
+<section class="card" id="permissions" aria-labelledby="qs-perms">
+  <h2 id="qs-perms">Bot permissions</h2>
+  {% if not checklist.bot_permissions_known %}
+  <p class="muted">The bot hasn't reported its permissions for this server yet. Check back once it's online.</p>
+  {% elif checklist.missing_permissions %}
+  <p class="error">The bot is missing permissions that some features need. In Discord, open Server Settings &rarr; Roles, pick the bot's role and turn these on (or re-invite it with its default permissions):</p>
+  <table><thead><tr><th>Permission</th><th>Needed for</th></tr></thead><tbody>
+  {% for name, use in checklist.missing_permissions %}<tr><td>{{ name }}</td><td>{{ use }}</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="hint">Channel overrides can still block the bot in a single channel; features report that channel by name when it happens.</p>
+  {% else %}
+  <p>✅ The bot has every server-wide permission its features use.</p>
+  {% endif %}
+  <p class="hint">Role position matters too: the bot can only give out, take away or punish roles that sit <em>below</em> its own highest role.</p>
 </section>
 {% endif %}
 {% endblock %}

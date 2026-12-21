@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -18,6 +17,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from main import *  # noqa: F401,F403 - shares app/db/templates/helpers with main.py
 from main import (  # noqa: F401 - names a bare `import *` doesn't re-export
+    _requester_id,
     _allowed_origins,
     _check_confirm_phrase,
     _client_ip,
@@ -48,7 +48,9 @@ async def welcome_page(request: Request, guild_id: int):
     if (r := await require_auth(request)):
         return r
     cfg = db.get_guild_config(guild_id)
+    info = db.get_guild_info(guild_id)
     return render(request, "welcome.html", guild_id, "welcome", cfg=cfg,
+                  member_total=info["member_total"] or db.get_server_counts(guild_id)["members"],
                   text_channels=db.list_bot_channels(guild_id, "text") + db.list_bot_channels(guild_id, "news"),
                   roles=db.list_bot_roles(guild_id))
 
@@ -59,8 +61,39 @@ async def save_welcome(request: Request, guild_id: int, channel_id: int = Form(.
         return r
     if not validate_channel(guild_id, channel_id, ("text", "news")):
         return RedirectResponse(f"/guild/{guild_id}/welcome?error=channel", status_code=303)
-    db.set_welcome(guild_id, channel_id, message.strip())
-    return RedirectResponse(f"/guild/{guild_id}/welcome", status_code=303)
+    if not message.strip():
+        return RedirectResponse(f"/guild/{guild_id}/welcome?error=message", status_code=303)
+    db.set_welcome(guild_id, channel_id, message.strip()[:2000])
+    return RedirectResponse(f"/guild/{guild_id}/welcome?flash=saved", status_code=303)
+
+
+@app.post("/guild/{guild_id}/welcome/off")
+async def turn_off_welcome(request: Request, guild_id: int):
+    if (r := await require_auth(request)):
+        return r
+    db.turn_off_welcome(guild_id)
+    return RedirectResponse(f"/guild/{guild_id}/welcome?flash=saved", status_code=303)
+
+
+@app.post("/guild/{guild_id}/goodbye")
+async def save_goodbye(request: Request, guild_id: int, channel_id: int = Form(...), message: str = Form(...)):
+    if (r := await require_auth(request)):
+        return r
+    message = message.strip()[:2000]
+    if not message:
+        return RedirectResponse(f"/guild/{guild_id}/welcome?error=goodbye_message#goodbye", status_code=303)
+    if not validate_channel(guild_id, channel_id, ("text", "news")):
+        return RedirectResponse(f"/guild/{guild_id}/welcome?error=goodbye_channel#goodbye", status_code=303)
+    db.set_goodbye(guild_id, channel_id, message)
+    return RedirectResponse(f"/guild/{guild_id}/welcome?flash=saved#goodbye", status_code=303)
+
+
+@app.post("/guild/{guild_id}/goodbye/off")
+async def turn_off_goodbye(request: Request, guild_id: int):
+    if (r := await require_auth(request)):
+        return r
+    db.set_goodbye(guild_id, None, None)
+    return RedirectResponse(f"/guild/{guild_id}/welcome?flash=saved#goodbye", status_code=303)
 
 
 @app.post("/guild/{guild_id}/welcome/card")
@@ -68,7 +101,7 @@ async def save_welcome_card(request: Request, guild_id: int, enabled: str = Form
     if (r := await require_auth(request)):
         return r
     db.set_welcome_card_enabled(guild_id, enabled == "on")
-    return RedirectResponse(f"/guild/{guild_id}/welcome", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/welcome?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/autorole")
@@ -78,15 +111,17 @@ async def save_autorole(request: Request, guild_id: int, role_id: str = Form("")
     role_id = role_id.strip()
     if not role_id:
         db.clear_autorole(guild_id)
-        return RedirectResponse(f"/guild/{guild_id}/welcome", status_code=303)
+        return RedirectResponse(f"/guild/{guild_id}/welcome?flash=saved", status_code=303)
     try:
         role_id_int = int(role_id)
     except ValueError:
         return RedirectResponse(f"/guild/{guild_id}/welcome?error=role", status_code=303)
     if not validate_role(guild_id, role_id_int):
         return RedirectResponse(f"/guild/{guild_id}/welcome?error=role", status_code=303)
+    if role_id_int in auto_grant_role_problems(guild_id):
+        return RedirectResponse(f"/guild/{guild_id}/welcome?error=roleperm", status_code=303)
     db.set_autorole(guild_id, role_id_int)
-    return RedirectResponse(f"/guild/{guild_id}/welcome", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/welcome?saved=autorole", status_code=303)
 
 
 @app.get("/guild/{guild_id}/birthdays")
@@ -110,7 +145,7 @@ async def save_birthday_channel(request: Request, guild_id: int, channel_id: int
     if not validate_channel(guild_id, channel_id, ("text", "news")):
         return RedirectResponse(f"/guild/{guild_id}/birthdays?error=channel", status_code=303)
     db.set_birthday_channel(guild_id, channel_id)
-    return RedirectResponse(f"/guild/{guild_id}/birthdays", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/birthdays?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/birthdays/delete")
@@ -120,7 +155,7 @@ async def delete_birthday(request: Request, guild_id: int, user_id: int = Form(.
     # Existing birthday records may belong to members who have since left.
     # The dashboard still allows removing those stale records.
     db.remove_birthday(guild_id, user_id)
-    return RedirectResponse(f"/guild/{guild_id}/birthdays", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/birthdays?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/counting")
@@ -139,7 +174,7 @@ async def save_counting_channel(request: Request, guild_id: int, channel_id: int
     if not validate_channel(guild_id, channel_id, ("text", "news")):
         return RedirectResponse(f"/guild/{guild_id}/counting?error=channel", status_code=303)
     db.set_counting_channel(guild_id, channel_id)
-    return RedirectResponse(f"/guild/{guild_id}/counting", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/counting?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/counting/savesenabled")
@@ -149,7 +184,7 @@ async def save_counting_saves_enabled(request: Request, guild_id: int, enabled: 
     db.set_saves_enabled(guild_id, enabled == "on")
     db.record_bot_event("counting.save_config", guild_id, None, None,
                          f"enabled={enabled == 'on'}", source="dashboard_counting")
-    return RedirectResponse(f"/guild/{guild_id}/counting", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/counting?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/counting/saves")
@@ -161,7 +196,7 @@ async def save_counting_saves(request: Request, guild_id: int, milestone: int = 
     db.set_save_settings(guild_id, milestone, max_saves)
     db.record_bot_event("counting.save_config", guild_id, None, None,
                          f"interval={milestone} cap={max_saves}", source="dashboard_counting")
-    return RedirectResponse(f"/guild/{guild_id}/counting", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/counting?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/counting/highscorealerts")
@@ -169,7 +204,7 @@ async def save_counting_highscorealerts(request: Request, guild_id: int, enabled
     if (r := await require_auth(request)):
         return r
     db.set_high_score_alerts(guild_id, enabled == "on")
-    return RedirectResponse(f"/guild/{guild_id}/counting", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/counting?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/starboard")
@@ -189,12 +224,15 @@ async def starboard_save(request: Request,guild_id:int,channel_id:str=Form(""),t
     return RedirectResponse(f"/guild/{guild_id}/starboard",status_code=303)
 
 
+SUGGESTION_STATUS_LABELS = {"pending": "Waiting for review", "approved": "Approved", "denied": "Denied"}
+
+
 @app.get("/guild/{guild_id}/suggestions")
 async def suggestions_page(request: Request,guild_id:int):
     if (r := await require_auth(request)): return r
     channel_id,enabled,staff_role_id=db.get_suggestion_config(guild_id)
     rows=db.list_suggestions(guild_id,50)
-    suggestions=[{"id":r[0],"author_id":r[2],"content":r[3],"status":r[4],"staff_id":r[5],"reason":r[6],"created_at":datetime.fromtimestamp(r[7]).strftime("%Y-%m-%d %H:%M")} for r in rows]
+    suggestions=[{"id":r[0],"author_id":r[2],"author_name":member_label(guild_id,r[2]),"content":r[3],"status":r[4],"status_label":SUGGESTION_STATUS_LABELS.get(r[4],str(r[4]).title()),"staff_id":r[5],"reason":r[6],"created_at":datetime.fromtimestamp(r[7]).strftime("%Y-%m-%d %H:%M")} for r in rows]
     return render(request,"suggestions.html",guild_id,"suggestions",channel_id=channel_id,enabled=bool(enabled),staff_role_id=staff_role_id,channels=db.list_bot_channels(guild_id,"text")+db.list_bot_channels(guild_id,"news"),roles=db.list_bot_roles(guild_id),suggestions=suggestions)
 
 
@@ -216,64 +254,113 @@ async def suggestions_status(request: Request,guild_id:int,suggestion_id:int=For
     return RedirectResponse(f"/guild/{guild_id}/suggestions",status_code=303)
 
 
+REACTION_MENU_MAX_ROWS = 10
+# Unicode emoji or a custom one written <:name:id> / <a:name:id>. The bot does
+# the authoritative check (scheduler._handle_create_reaction_role_menu).
+_CUSTOM_EMOJI_RE = re.compile(r"<a?:[A-Za-z0-9_]{2,32}:\d{15,21}>")
+# Keycap emoji (1️⃣, #️⃣, *️⃣) start with a plain digit or symbol.
+_KEYCAP_EMOJI_RE = re.compile("[0-9#*]\ufe0f?\u20e3")
+
+
+def _looks_like_emoji(value: str) -> bool:
+    if _CUSTOM_EMOJI_RE.fullmatch(value) or _KEYCAP_EMOJI_RE.fullmatch(value):
+        return True
+    # A unicode emoji is short and contains no letters, digits or spaces.
+    return 0 < len(value) <= 16 and not any(ch.isalnum() or ch.isspace() for ch in value)
+
+
+def parse_reaction_menu_rows(form, guild_id: int) -> tuple[list[dict], str | None]:
+    """Read emoji_N / role_N fields from the builder. Returns (items, error)."""
+    problems = auto_grant_role_problems(guild_id)
+    known = {rid: name for rid, name, _pos in db.list_bot_roles(guild_id)}
+    items, seen_emoji, seen_roles = [], set(), set()
+    for n in range(1, REACTION_MENU_MAX_ROWS + 1):
+        emoji = str(form.get(f"emoji_{n}", "")).strip()
+        role_raw = str(form.get(f"role_{n}", "")).strip()
+        if not emoji and not role_raw:
+            continue
+        if not emoji or not role_raw:
+            return items, f"Row {n} needs both an emoji and a role."
+        if not _looks_like_emoji(emoji):
+            return items, f"Row {n}: {emoji!r} doesn't look like an emoji. Pick one from the list, or paste a custom emoji."
+        if not role_raw.isdigit() or int(role_raw) not in known:
+            return items, f"Row {n}: choose a role from the list."
+        role_id = int(role_raw)
+        if role_id in problems:
+            return items, f"Row {n}: {problems[role_id]}"
+        if emoji in seen_emoji:
+            return items, f"Row {n}: {emoji} is used twice. Each emoji can only give one role."
+        if role_id in seen_roles:
+            return items, f"Row {n}: @{known[role_id]} is already in the menu."
+        seen_emoji.add(emoji)
+        seen_roles.add(role_id)
+        items.append({"emoji": emoji, "role_id": role_id, "role_name": known[role_id]})
+    if not items:
+        return items, "Add at least one emoji and role."
+    return items, None
+
+
+def _reaction_menus(guild_id: int) -> list[dict]:
+    """Bindings grouped by the message they're on, newest message first."""
+    menus: dict[int, dict] = {}
+    for msg_id, chan_id, emoji, role_id in db.list_reaction_roles(guild_id):
+        menu = menus.setdefault(msg_id, {
+            "message_id": msg_id, "channel_id": chan_id, "channel_name": channel_label(guild_id, chan_id),
+            "jump_url": f"https://discord.com/channels/{guild_id}/{chan_id}/{msg_id}", "bindings": [],
+        })
+        menu["bindings"].append({"emoji": emoji, "role_id": role_id, "role_name": role_label(guild_id, role_id)})
+    return sorted(menus.values(), key=lambda m: m["message_id"], reverse=True)
+
+
 @app.get("/guild/{guild_id}/reactionroles")
 async def reactionroles_page(request: Request, guild_id: int):
     if (r := await require_auth(request)):
         return r
-    rows = db.list_reaction_roles(guild_id)
-    bindings = [
-        {
-            "message_id": msg_id,
-            "channel_id": chan_id,
-            "channel_name": channel_label(guild_id, chan_id),
-            "emoji": emoji,
-            "role_id": role_id,
-            "role_name": role_label(guild_id, role_id),
-            "jump_url": f"https://discord.com/channels/{guild_id}/{chan_id}/{msg_id}",
-        }
-        for msg_id, chan_id, emoji, role_id in rows
-    ]
+    draft = request.session.pop("reaction_menu_draft", None)
     return render(
-        request, "reactionroles.html", guild_id, "reactionroles", bindings=bindings,
+        request, "reactionroles.html", guild_id, "reactionroles", menus=_reaction_menus(guild_id),
         text_channels=db.list_bot_channels(guild_id, "text") + db.list_bot_channels(guild_id, "news"),
-        roles=db.list_bot_roles(guild_id),
+        roles=db.list_bot_roles(guild_id), max_rows=REACTION_MENU_MAX_ROWS,
+        draft=draft if isinstance(draft, dict) else {},
     )
 
 
 @app.post("/guild/{guild_id}/reactionroles/menu")
-async def queue_create_reaction_role_menu(
-    request: Request, guild_id: int, pairs: str = Form(...),
-    title: str = Form("Reaction Roles"), description: str = Form("React below to add/remove a role."),
-    channel_id: int = Form(...),
-):
+async def queue_create_reaction_role_menu(request: Request, guild_id: int):
+    """Visual builder: channel, title, description and up to ten emoji/role
+    rows. The bot re-checks everything with live data before posting."""
     if (r := await require_auth(request)):
         return r
-    if not validate_channel(guild_id, channel_id, ("text", "news")):
-        return RedirectResponse(f"/guild/{guild_id}/reactionroles?error=channel", status_code=303)
-    parsed = []
-    for item in re.split(r"[;\n]+", pairs or ""):
-        item = item.strip()
-        if not item or "=" not in item:
-            continue
-        emoji, role_ref = item.split("=", 1)
-        emoji = emoji.strip()
-        role_ref = role_ref.strip()
-        role_match = re.fullmatch(r"(?:<@&(\d+)>|(\d+))", role_ref)
-        if not emoji or not role_match:
-            return RedirectResponse(f"/guild/{guild_id}/reactionroles?error=menu", status_code=303)
-        role_id = int(role_match.group(1) or role_match.group(2))
-        # Basic validation here; the bot performs the authoritative emoji and
-        # role hierarchy checks when it executes the queued request.
-        parsed.append((emoji, role_id))
-        if len(parsed) >= 10:
-            break
-    if not parsed or any(not validate_role(guild_id, role_id) for _emoji, role_id in parsed):
-        return RedirectResponse(f"/guild/{guild_id}/reactionroles?error=menu", status_code=303)
-    db.insert_scheduled_event(
-        "create_reaction_role_menu", guild_id, int(time.time()),
-        {"channel_id": channel_id, "pairs": pairs, "title": title.strip(), "description": description.strip()},
+    form = await request.form()
+    title = str(form.get("title", "")).strip()[:256] or "Reaction Roles"
+    description = str(form.get("description", "")).strip()[:4000] or "React below to add/remove a role."
+    raw_channel = str(form.get("channel_id", "")).strip()
+    channel_id = int(raw_channel) if raw_channel.isdigit() else 0
+    items, error = parse_reaction_menu_rows(form, guild_id)
+    if not error and not validate_channel(guild_id, channel_id, ("text", "news")):
+        error = "Choose the channel to post the menu in."
+    if error:
+        # Keep what they typed (session cookie, so nothing lands in the URL).
+        # The whole session lives in a ~4 KB cookie, and JSON escapes each
+        # non-ASCII character to 6 bytes, so the draft is kept small. If the
+        # cookie were too big the browser would drop it, and the error with it.
+        request.session["reaction_menu_draft"] = {
+            "error": error, "channel_id": channel_id, "title": title[:100], "description": description[:300],
+            "rows": [[str(form.get(f"emoji_{n}", ""))[:48], str(form.get(f"role_{n}", ""))[:20]]
+                     for n in range(1, REACTION_MENU_MAX_ROWS + 1)],
+        }
+        # ?error=menu too, so the page still says something went wrong even
+        # if the draft didn't survive.
+        return RedirectResponse(f"/guild/{guild_id}/reactionroles?error=menu#builder", status_code=303)
+    job_id = db.queue_dashboard_job(
+        "create_reaction_role_menu", guild_id, "reaction_role_menu",
+        f"Menu \"{title[:80]}\" in {channel_label(guild_id, channel_id)} ({len(items)} role{'s' if len(items) != 1 else ''})",
+        {"channel_id": channel_id, "title": title, "description": description,
+         "items": [{"emoji": i["emoji"], "role_id": i["role_id"]} for i in items]},
+        requested_by=_requester_id(request),
     )
-    return RedirectResponse(f"/guild/{guild_id}/reactionroles?queued_menu=1", status_code=303)
+    await _wake("scheduler")
+    return RedirectResponse(f"/guild/{guild_id}/reactionroles?job={job_id}", status_code=303)
 
 
 @app.post("/guild/{guild_id}/reactionroles/add")
@@ -285,6 +372,8 @@ async def queue_add_reaction_role(
         return r
     if not validate_role(guild_id, role_id):
         return RedirectResponse(f"/guild/{guild_id}/reactionroles?error=role", status_code=303)
+    if role_id in auto_grant_role_problems(guild_id):
+        return RedirectResponse(f"/guild/{guild_id}/reactionroles?error=roleperm", status_code=303)
 
     link_channel_id, parsed_message_id = parse_message_reference(message)
     if parsed_message_id is None:
@@ -305,11 +394,13 @@ async def queue_add_reaction_role(
     # up and does the actual work on its next scheduler tick - same
     # mechanism as tempbans/reminders, just with near-immediate timing
     # instead of a future one. See scheduler._handle_add_reaction_role.
-    db.insert_scheduled_event(
-        "add_reaction_role", guild_id, int(time.time()),
+    job_id = db.queue_dashboard_job(
+        "add_reaction_role", guild_id, "reaction_role", f"{emoji} → {role_label(guild_id, role_id)}",
         {"channel_id": target_channel_id, "message_id": parsed_message_id, "emoji": emoji, "role_id": role_id},
+        requested_by=_requester_id(request),
     )
-    return RedirectResponse(f"/guild/{guild_id}/reactionroles?queued=1", status_code=303)
+    await _wake("scheduler")
+    return RedirectResponse(f"/guild/{guild_id}/reactionroles?job={job_id}", status_code=303)
 
 
 @app.post("/guild/{guild_id}/reactionroles/delete")
@@ -317,7 +408,7 @@ async def delete_reaction_role(request: Request, guild_id: int, message_id: int 
     if (r := await require_auth(request)):
         return r
     db.remove_reaction_role(guild_id, message_id, emoji)
-    return RedirectResponse(f"/guild/{guild_id}/reactionroles", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/reactionroles?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/stickyroles")
@@ -342,7 +433,7 @@ async def stickyroles_toggle(request: Request, guild_id: int, enabled: Optional[
     if (r := await require_auth(request)):
         return r
     db.set_sticky_roles_enabled(guild_id, enabled == "on")
-    return RedirectResponse(f"/guild/{guild_id}/stickyroles", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/stickyroles?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/stickyroles/exclude")
@@ -352,7 +443,7 @@ async def stickyroles_exclude(request: Request, guild_id: int, role_id: int = Fo
     valid_roles = {rid for rid, _, _ in db.list_bot_roles(guild_id)}
     if role_id in valid_roles:
         db.add_sticky_role_exclusion(guild_id, role_id)
-    return RedirectResponse(f"/guild/{guild_id}/stickyroles", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/stickyroles?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/stickyroles/include")
@@ -360,7 +451,7 @@ async def stickyroles_include(request: Request, guild_id: int, role_id: int = Fo
     if (r := await require_auth(request)):
         return r
     db.remove_sticky_role_exclusion(guild_id, role_id)
-    return RedirectResponse(f"/guild/{guild_id}/stickyroles", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/stickyroles?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/invites")
@@ -399,7 +490,7 @@ async def add_invite_milestone(request: Request, guild_id: int, invite_count: in
     if invite_count < 1 or not validate_role(guild_id, role_id):
         return RedirectResponse(f"/guild/{guild_id}/invites?error=milestone", status_code=303)
     db.set_invite_milestone(guild_id, invite_count, role_id)
-    return RedirectResponse(f"/guild/{guild_id}/invites", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/invites?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/invites/milestones/delete")
@@ -407,4 +498,4 @@ async def delete_invite_milestone(request: Request, guild_id: int, invite_count:
     if (r := await require_auth(request)):
         return r
     db.remove_invite_milestone(guild_id, invite_count)
-    return RedirectResponse(f"/guild/{guild_id}/invites", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/invites?flash=saved", status_code=303)

@@ -12,6 +12,9 @@ import time
 import aiohttp
 import discord
 
+from core.requester import check_requester
+from core.roles import auto_grant_problem, configure_grant_problem
+
 from cogs.community.reactionroles import parse_menu_pairs, resolve_emoji_key
 from cogs.notifications.youtube import resolve_youtube_channel
 from core.utils import restore_stripped_roles
@@ -59,10 +62,49 @@ def schedule_poll_close(db, guild_id: int, run_at: int, poll_id: int) -> None:
     db.insert_scheduled_event("close_poll", guild_id, run_at, {"poll_id": poll_id})
 
 
+class JobRefused(Exception):
+    """Raise from a handler when the work can't succeed as asked (a deleted
+    role, a role that's too powerful, an unknown emoji...). The event is
+    dropped without retrying, and the message is shown on the dashboard.
+    Ordinary exceptions still go through the retry policy below."""
+
+
+_wake_event: asyncio.Event | None = None
+
+
+def wake() -> None:
+    """Run due events now instead of waiting for the next 30-second tick.
+    Called when the dashboard publishes the 'scheduler' wake topic."""
+    if _wake_event is not None:
+        _wake_event.set()
+
+
+async def _sleep_until_due_or_woken() -> None:
+    global _wake_event
+    if _wake_event is None:
+        _wake_event = asyncio.Event()
+    try:
+        await asyncio.wait_for(_wake_event.wait(), timeout=CHECK_INTERVAL_SECONDS)
+    except asyncio.TimeoutError:
+        pass
+    _wake_event.clear()
+
+
+def _job_status(db, data: dict, status: str, detail: str | None = None) -> None:
+    """Update the dashboard_jobs row linked to this event, if there is one."""
+    job_id = data.get("job_id") if isinstance(data, dict) else None
+    if not job_id:
+        return
+    try:
+        db.set_dashboard_job_status(int(job_id), status, detail)
+    except Exception:
+        logger.exception("failed to update dashboard job %s", job_id)
+
+
 async def run_loop(bot: discord.Client, db) -> None:
     await bot.wait_until_ready()
     while not bot.is_closed():
-        await asyncio.sleep(CHECK_INTERVAL_SECONDS)
+        await _sleep_until_due_or_woken()
 
         try:
             due = db.due_events(int(time.time()))
@@ -71,12 +113,30 @@ async def run_loop(bot: discord.Client, db) -> None:
             continue
 
         for event_id, event_name, guild_id, data_json, attempts in due:
+            data = {}
             try:
-                await _process_event(bot, db, event_id, event_name, guild_id, json.loads(data_json))
+                # Parsed inside the try: a malformed row goes through the
+                # normal failure policy instead of killing the whole loop.
+                data = json.loads(data_json)
+                outcome = await _process_event(bot, db, event_id, event_name, guild_id, data)
+            except JobRefused as exc:
+                logger.warning("scheduled event %s (%s) refused for guild %s: %s", event_id, event_name, guild_id, exc)
+                _job_status(db, data, "failed", str(exc))
+                try:
+                    db.delete_scheduled_event(event_id)
+                except Exception:
+                    logger.exception("failed to delete refused scheduled event %s", event_id)
+                continue
             except Exception as exc:
                 logger.exception("scheduled event %s (%s) failed", event_id, event_name)
-                _handle_event_failure(db, event_id, event_name, guild_id, attempts, exc)
+                gave_up = _handle_event_failure(db, event_id, event_name, guild_id, attempts, exc)
+                _job_status(db, data, "failed" if gave_up else "retrying", f"{type(exc).__name__}: {exc}")
                 continue
+            # A handler may return ("partial", "what went wrong") or a detail string.
+            if isinstance(outcome, tuple):
+                _job_status(db, data, outcome[0], outcome[1])
+            else:
+                _job_status(db, data, "completed", outcome)
             # Success - and only success - removes the event.
             try:
                 db.delete_scheduled_event(event_id)
@@ -96,7 +156,7 @@ def _is_transient(exc: Exception) -> bool:
     return False
 
 
-def _handle_event_failure(db, event_id: int, event_name: str, guild_id: int, attempts: int, exc: Exception) -> None:
+def _handle_event_failure(db, event_id: int, event_name: str, guild_id: int, attempts: int, exc: Exception) -> bool:
     """Decide what happens to a scheduled event whose handler raised.
 
     TRANSIENT  -> keep the row, retry with a growing backoff.
@@ -125,7 +185,7 @@ def _handle_event_failure(db, event_id: int, event_name: str, guild_id: int, att
             db.delete_scheduled_event(event_id)
         except Exception:
             logger.exception("failed to delete exhausted scheduled event %s", event_id)
-        return
+        return True
     delay = min(MAX_RETRY_DELAY, (RETRY_BASE_DELAY if transient else PERMANENT_RETRY_DELAY) * (2 ** min(attempts, 6)))
     try:
         db.reschedule_scheduled_event(event_id, int(time.time()) + delay, detail)
@@ -136,9 +196,11 @@ def _handle_event_failure(db, event_id: int, event_name: str, guild_id: int, att
             "scheduled event %s (%s) failed (%s attempt %s) - retrying in %ss: %s",
             event_id, event_name, "transient" if transient else "permanent", attempts + 1, delay, detail,
         )
+    return False
 
 
-async def _process_event(bot: discord.Client, db, event_id: int, event_name: str, guild_id: int, data: dict) -> None:
+async def _process_event(bot: discord.Client, db, event_id: int, event_name: str, guild_id: int, data: dict):
+    """Run one event. Returns None, a detail string, or (status, detail)."""
     if event_name == "unban":
         await _handle_unban(bot, guild_id, data)
     elif event_name == "reminder":
@@ -148,15 +210,15 @@ async def _process_event(bot: discord.Client, db, event_id: int, event_name: str
     elif event_name == "unmute_role":
         await _handle_unmute_role(bot, db, event_id, guild_id, data)
     elif event_name == "add_reaction_role":
-        await _handle_add_reaction_role(bot, db, guild_id, data)
+        return await _handle_add_reaction_role(bot, db, guild_id, data)
     elif event_name == "create_reaction_role_menu":
-        await _handle_create_reaction_role_menu(bot, db, guild_id, data)
+        return await _handle_create_reaction_role_menu(bot, db, guild_id, data)
     elif event_name == "add_youtube_watch":
-        await _handle_add_youtube_watch(bot, db, guild_id, data)
+        return await _handle_add_youtube_watch(bot, db, guild_id, data)
     elif event_name == "close_poll":
         await _handle_close_poll(bot, db, guild_id, data)
     elif event_name == "end_giveaway":
-        await _handle_end_giveaway(bot, data)
+        return await _handle_end_giveaway(bot, data)
     elif event_name == "sync_level_rewards":
         await _handle_sync_level_rewards(bot, guild_id, data)
     elif event_name == "ticket_channel_delete":
@@ -210,7 +272,22 @@ async def _handle_unmute_role(bot: discord.Client, db, event_id: int, guild_id: 
     await restore_stripped_roles(db, guild, member, reason="Mute duration expired")
 
 
-async def _handle_add_reaction_role(bot: discord.Client, db, guild_id: int, data: dict) -> None:
+async def _requester_role_problem(db, guild, data: dict, role) -> str | None:
+    """Discord's own rule for giving out roles, applied to the dashboard user
+    who asked: the role must be below their highest role (unless they own the
+    server). Rows queued before requested_by was recorded skip this check;
+    the role-safety checks (auto_grant_problem) still apply to them."""
+    if "requested_by" not in data:
+        return None
+    requester, error = await check_requester(db, guild, data["requested_by"], None)
+    if error:
+        return error
+    if requester is None:  # the development password login
+        return None
+    return configure_grant_problem(role, requester, guild.me)
+
+
+async def _handle_add_reaction_role(bot: discord.Client, db, guild_id: int, data: dict):
     """Fulfills a reaction-role binding queued from the web dashboard. The
     dashboard has no Discord connection of its own (it only shares bot.db
     over a mounted volume), so it can't place the actual reaction on the
@@ -223,54 +300,70 @@ async def _handle_add_reaction_role(bot: discord.Client, db, guild_id: int, data
 
     role = guild.get_role(data["role_id"])
     if role is None:
-        logger.warning("dashboard reaction role add: role %s no longer exists in guild %s", data["role_id"], guild_id)
-        return
-    if role.is_default() or role.managed or role.position >= guild.me.top_role.position:
-        logger.warning("dashboard reaction role add: role %s isn't assignable in guild %s", data["role_id"], guild_id)
-        return
+        raise JobRefused("That role no longer exists.")
+    if (problem := auto_grant_problem(role, guild.me) or await _requester_role_problem(db, guild, data, role)):
+        raise JobRefused(problem)
 
     channel = guild.get_channel(data["channel_id"]) or await bot.fetch_channel(data["channel_id"])
     try:
         message = await channel.fetch_message(data["message_id"])
-    except (discord.NotFound, discord.Forbidden):
-        logger.warning(
-            "dashboard reaction role add: couldn't fetch message %s in channel %s (guild %s)",
-            data["message_id"], data["channel_id"], guild_id,
-        )
-        return
+    except discord.NotFound:
+        raise JobRefused("Couldn't find that message. It may have been deleted, or it's in another channel.")
+    except discord.Forbidden:
+        raise JobRefused(f"Reedmuhn can't read #{getattr(channel, 'name', 'that channel')}. Check its View Channel and Read Message History permissions.")
 
     emoji_key = resolve_emoji_key(data["emoji"])
     if emoji_key is None:
-        logger.warning("dashboard reaction role add: %r isn't a valid emoji", data["emoji"])
-        return
+        raise JobRefused(f"{data['emoji']!r} isn't an emoji Reedmuhn can use.")
 
     try:
         await message.add_reaction(emoji_key)
-    except discord.HTTPException:
-        logger.warning("dashboard reaction role add: couldn't react with %s (guild %s)", emoji_key, guild_id)
-        return
+    except discord.Forbidden:
+        raise JobRefused("Reedmuhn isn't allowed to add reactions in that channel (Add Reactions permission).")
+    except discord.HTTPException as exc:
+        if exc.status is not None and (exc.status == 429 or exc.status >= 500):
+            raise  # transient: retried by the scheduler
+        raise JobRefused(f"Discord refused that emoji: it may be from a server Reedmuhn isn't in. ({exc.text or exc})")
 
     db.add_reaction_role(guild_id, message.id, channel.id, emoji_key, role.id)
+    return f"Reacting with {emoji_key} on that message now gives @{role.name}."
 
 
-async def _handle_create_reaction_role_menu(bot: discord.Client, db, guild_id: int, data: dict) -> None:
+async def _handle_create_reaction_role_menu(bot: discord.Client, db, guild_id: int, data: dict):
+    """Posts a reaction-role menu built on the dashboard.
+
+    Everything that can be checked is checked *before* posting. Once the
+    message exists, nothing raises any more: a failure there used to make the
+    scheduler retry the whole event and post the menu a second time. Instead,
+    each emoji that can't be added is reported, and the job is marked
+    "partial".
+    """
     guild = bot.get_guild(guild_id) or await bot.fetch_guild(guild_id)
     channel = guild.get_channel(data["channel_id"]) or await bot.fetch_channel(data["channel_id"])
     if not isinstance(channel, discord.TextChannel):
-        logger.warning("dashboard reaction-role menu: channel %s is not text in guild %s", data["channel_id"], guild_id)
-        return
-    try:
-        parsed = parse_menu_pairs(data["pairs"])
-    except ValueError as exc:
-        logger.warning("dashboard reaction-role menu: invalid pairs in guild %s: %s", guild_id, exc)
-        return
+        raise JobRefused("That channel isn't a text channel any more.")
+    if "items" in data:
+        parsed = [(resolve_emoji_key(i["emoji"]) or i["emoji"], int(i["role_id"])) for i in data["items"]]
+    else:  # requests queued before the visual builder used a pairs string
+        try:
+            parsed = parse_menu_pairs(data["pairs"])
+        except ValueError as exc:
+            raise JobRefused(str(exc))
+    if not parsed:
+        raise JobRefused("The menu has no roles.")
     valid = []
     for emoji_key, role_id in parsed:
         role = guild.get_role(role_id)
-        if role is None or role.is_default() or role.managed or role.position >= guild.me.top_role.position:
-            logger.warning("dashboard reaction-role menu: role %s isn't assignable in guild %s", role_id, guild_id)
-            return
+        problem = ("a role in the menu no longer exists" if role is None
+                   else auto_grant_problem(role, guild.me) or await _requester_role_problem(db, guild, data, role))
+        if problem:
+            raise JobRefused(f"Nothing was posted: {problem}")
         valid.append((emoji_key, role))
+    perms = channel.permissions_for(guild.me) if guild.me is not None else None
+    if perms is not None and not (perms.send_messages and perms.embed_links and perms.add_reactions):
+        raise JobRefused(
+            f"Reedmuhn needs Send Messages, Embed Links and Add Reactions in #{channel.name}. Nothing was posted."
+        )
     embed = discord.Embed(
         title=(data.get("title") or "Reaction Roles")[:256],
         description=(data.get("description") or "React below to add/remove a role.")[:4096],
@@ -278,10 +371,19 @@ async def _handle_create_reaction_role_menu(bot: discord.Client, db, guild_id: i
     )
     embed.add_field(name="Roles", value="\n".join(f"{emoji}  <@&{role.id}>" for emoji, role in valid), inline=False)
     message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+    failed = []
     for emoji_key, role in valid:
-        await message.add_reaction(emoji_key)
+        try:
+            await message.add_reaction(emoji_key)
+        except discord.HTTPException as exc:
+            failed.append(f"{emoji_key} (@{role.name}): {exc.text or exc}")
+            continue
         db.add_reaction_role(guild_id, message.id, channel.id, emoji_key, role.id)
-
+    link = message.jump_url
+    if failed:
+        return ("partial", f"Posted in #{channel.name} ({link}), but these emojis couldn't be added, so they "
+                           f"don't work: {'; '.join(failed)}")
+    return f"Posted in #{channel.name} with {len(valid)} role(s): {link}"
 
 
 async def _handle_add_youtube_watch(bot: discord.Client, db, guild_id: int, data: dict) -> None:
@@ -295,20 +397,19 @@ async def _handle_add_youtube_watch(bot: discord.Client, db, guild_id: int, data
     """
     cog = bot.get_cog("YouTube")
     if cog is None:
-        logger.warning("dashboard youtube watch add: YouTube cog isn't loaded")
-        return
+        raise JobRefused("YouTube notifications aren't loaded on the bot right now.")
     if cog.session is None:
         cog.session = aiohttp.ClientSession()
 
     resolved = await resolve_youtube_channel(cog.session, data["channel"])
     if resolved is None:
-        logger.warning("dashboard youtube watch add: couldn't resolve %r in guild %s", data["channel"], guild_id)
-        return
+        raise JobRefused(f"Couldn't find a YouTube channel for {data['channel']!r}. Try the channel's URL or @handle.")
     channel_id, channel_name = resolved
 
     db.add_youtube_watch(guild_id, channel_id, data["announce_channel_id"])
     if channel_name:
         db.set_youtube_channel_name(guild_id, channel_id, channel_name)
+    return f"Now watching {channel_name or channel_id}."
 
 
 async def _handle_close_poll(bot: discord.Client, db, guild_id: int, data: dict) -> None:
@@ -396,6 +497,7 @@ async def _handle_end_giveaway(bot: discord.Client, data: dict) -> None:
     (and its error handling) lives in exactly one place."""
     cog = bot.get_cog("Extras")
     if cog is None:
-        logger.warning("scheduled giveaway end: Extras cog isn't loaded")
-        return
-    await cog._end_giveaway(data["message_id"])
+        raise JobRefused("Giveaways aren't loaded on the bot right now.")
+    if not await cog._end_giveaway(data["message_id"]):
+        raise JobRefused("Nothing to end: it already ended, or its message or channel was deleted.")
+    return "Giveaway ended and winners announced."

@@ -144,7 +144,7 @@ class AI(commands.Cog):
         except Exception:
             logger.warning("Failed to index AI message %s in guild %s", message.id, message.guild.id, exc_info=True)
 
-    ai = app_commands.Group(name="ai", description="AI channel-indexing admin commands")
+    ai = app_commands.Group(name="ai", description="AI channel-indexing admin commands", default_permissions=discord.Permissions(manage_guild=True))
 
     @ai.command(name="index", description="Index recent messages in a channel for AI search")
     @app_commands.describe(channel="Channel to index", limit="How many recent messages to index")

@@ -4,7 +4,7 @@
 <h1>YouTube</h1>
 <section class="card">
     <h2>Watched channels</h2>
-    {% if request.query_params.get('queued') %}<p class="success">Queued - the bot will resolve and add that channel within about 30 seconds. Refresh this page shortly to see it listed.</p>{% endif %}
+    {% set jobs = dashboard_jobs(guild_id, "youtube_watch") %}{% include "_jobs.html" %}
     {% if request.query_params.get('saved') %}<p class="success">Settings saved.</p>{% endif %}
     {% if request.query_params.get('error') == 'channel' %}<p class="error">Choose a valid channel.</p>
     {% elif request.query_params.get('error') == 'role' %}<p class="error">Choose a valid role.</p>

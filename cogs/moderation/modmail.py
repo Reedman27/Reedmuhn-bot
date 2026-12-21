@@ -175,7 +175,7 @@ class Modmail(commands.Cog):
 
     # ---- staff commands ----
 
-    modmail = app_commands.Group(name="modmail", description="Manage modmail threads")
+    modmail = app_commands.Group(name="modmail", description="Manage modmail threads", default_permissions=discord.Permissions(manage_guild=True))
 
     @modmail.command(name="close", description="Close the modmail thread in this channel")
     @app_commands.describe(reason="Optional reason shown to the member")
@@ -208,7 +208,8 @@ class Modmail(commands.Cog):
     @manager_or_permission("manage_guild")
     async def modmail_block(self, interaction: discord.Interaction, user: discord.User, reason: str = None):
         self.bot.db.block_modmail_user(interaction.guild.id, user.id, interaction.user.id)
-        await interaction.response.send_message(f"Blocked {user.mention} from opening modmail here." + (f" Reason: {reason}" if reason else ""))
+        await interaction.response.send_message(f"Blocked {user.mention} from opening modmail here." + (f" Reason: {reason}" if reason else ""),
+                                                allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True))
 
     @modmail.command(name="unblock", description="Allow a previously blocked member to use modmail again")
     @manager_or_permission("manage_guild")

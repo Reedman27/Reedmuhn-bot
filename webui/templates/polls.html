@@ -11,6 +11,7 @@
 {% if request.query_params.get("error") == "notfound" %}<p class="error">That poll could not be found.</p>
 {% elif request.query_params.get("error") == "alreadyclosed" %}<p class="error">That poll is already closed.</p>
 {% elif request.query_params.get("closequeued") %}<p class="success">Close/update requested - the bot will finalize the poll message shortly.</p>{% endif %}
+{% set last = request_status(guild_id, "dashboard_poll_close_requests") %}{% include "_last_request.html" %}
 
 {% if polls %}
 {% for p in polls %}

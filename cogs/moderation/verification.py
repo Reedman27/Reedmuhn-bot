@@ -17,6 +17,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from core.roles import auto_grant_problem, configure_grant_problem
 from core.utils import manager_or_permission
 
 logger = logging.getLogger("verification")
@@ -47,6 +48,12 @@ class VerifyView(discord.ui.View):
             return
         if role in interaction.user.roles:
             await interaction.response.send_message("You're already verified.", ephemeral=True)
+            return
+        if (problem := auto_grant_problem(role, interaction.guild.me)):
+            logger.warning("verification role %s not given in guild %s: %s", role.id, interaction.guild.id, problem)
+            await interaction.response.send_message(
+                "Verification is misconfigured right now, so I can't give you the role. Let a mod know.", ephemeral=True
+            )
             return
         try:
             await interaction.user.add_roles(role, reason="Self-verified via verification button")
@@ -144,7 +151,7 @@ class Verification(commands.Cog):
     async def before_poll(self):
         await self.bot.wait_until_ready()
 
-    verification = app_commands.Group(name="verification", description="Member verification gate")
+    verification = app_commands.Group(name="verification", description="Member verification gate", default_permissions=discord.Permissions(manage_guild=True))
 
     @verification.command(name="set", description="Configure the verification button (channel + role members get on click)")
     @app_commands.describe(channel="Where to post the Verify button", role="Role given when someone verifies",
@@ -154,16 +161,9 @@ class Verification(commands.Cog):
         self, interaction: discord.Interaction, channel: discord.TextChannel, role: discord.Role,
         message: str = "Click the button below to verify and unlock the rest of the server.",
     ):
-        me = interaction.guild.me
-        if role.is_default() or role.managed:
-            await interaction.response.send_message(
-                "That role can't be used for verification. Choose a normal, non-managed role.", ephemeral=True
-            )
-            return
-        if me is not None and role >= me.top_role:
-            await interaction.response.send_message(
-                "I can't assign that role - my role needs to be above it in the role list.", ephemeral=True
-            )
+        problem = configure_grant_problem(role, interaction.user, interaction.guild.me)
+        if problem:
+            await interaction.response.send_message(f"Can't use that role for verification: {problem}", ephemeral=True)
             return
         self.bot.db.set_verification_config(interaction.guild.id, True, channel.id, role.id, message)
         await interaction.response.defer(ephemeral=True)

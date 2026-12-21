@@ -37,8 +37,8 @@ class Cases(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    case = app_commands.Group(name="case", description="View and manage moderation cases")
-    notes = app_commands.Group(name="notes", description="Private staff notes on a member")
+    case = app_commands.Group(name="case", description="View and manage moderation cases", default_permissions=discord.Permissions(moderate_members=True))
+    notes = app_commands.Group(name="notes", description="Private staff notes on a member", default_permissions=discord.Permissions(moderate_members=True))
 
     # ---- /case ----
 
@@ -108,7 +108,8 @@ class Cases(commands.Cog):
         if not ok:
             await interaction.response.send_message(f"No case #{case_number} here.", ephemeral=True)
             return
-        await interaction.response.send_message(f"Updated case #{case_number}'s reason to: {reason}")
+        await interaction.response.send_message(f"Updated case #{case_number}'s reason to: {reason}",
+                                                allowed_mentions=discord.AllowedMentions.none())
 
     @case.command(name="delete", description="Void a case (kept for audit purposes, excluded from active counts)")
     @app_commands.describe(case_number="The case number to void")
@@ -127,6 +128,7 @@ class Cases(commands.Cog):
     # ---- /history ----
 
     @app_commands.command(name="history", description="Quick view of a member's case history")
+    @app_commands.default_permissions(moderate_members=True)
     @app_commands.describe(user="Whose history to check")
     @manager_or_permission("moderate_members")
     async def history(self, interaction: discord.Interaction, user: discord.Member):

@@ -73,7 +73,7 @@ async def analytics_settings(request: Request, guild_id: int):
     # Checkboxes are intentionally explicit: unchecked means disabled.
     for setting in allowed:
         db.set_analytics_setting(guild_id, setting, setting in form)
-    return RedirectResponse(f"/guild/{guild_id}/analytics", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/analytics?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/analytics/{metric}")
@@ -191,7 +191,7 @@ async def access_add(request: Request, guild_id: int, member: str = Form(...), l
     actor_id, actor_name = _current_identity(request)
     db.set_dashboard_access(guild_id, str(user_id), level, actor_name or actor_id)
     _guild_cache.clear()  # take effect now, not after the 60s cache window
-    return RedirectResponse(f"/guild/{guild_id}/access", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/access?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/access/remove")
@@ -201,7 +201,7 @@ async def access_remove(request: Request, guild_id: int, user_id: str = Form(...
     _require_can_grant(request)
     db.remove_dashboard_access(guild_id, user_id)
     _guild_cache.clear()
-    return RedirectResponse(f"/guild/{guild_id}/access", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/access?flash=saved", status_code=303)
 
 
 @app.post("/guild/{guild_id}/access/managers")
@@ -211,14 +211,15 @@ async def access_managers(request: Request, guild_id: int, allowed: str = Form(.
     _require_can_grant(request)
     db.set_dashboard_managers_allowed(guild_id, allowed == "1")
     _guild_cache.clear()
-    return RedirectResponse(f"/guild/{guild_id}/access", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/access?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/quickstart")
 async def quickstart_page(request: Request, guild_id: int):
     if (r := await require_auth(request)):
         return r
-    return render(request, "quickstart.html", guild_id, "quickstart")
+    checklist = None if getattr(request.state, "guild_level", "full") == "staff" else setup_checklist(guild_id)
+    return render(request, "quickstart.html", guild_id, "quickstart", checklist=checklist)
 
 
 @app.get("/guild/{guild_id}/feed")
@@ -237,7 +238,7 @@ async def toggle_feed(request: Request, guild_id: int, enabled: str = Form(None)
     if (r := await require_auth(request)):
         return r
     db.set_feed_enabled(guild_id, enabled == "on")
-    return RedirectResponse(f"/guild/{guild_id}/feed", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/feed?flash=saved", status_code=303)
 
 
 @app.get("/guild/{guild_id}/feed/{channel_id}")
