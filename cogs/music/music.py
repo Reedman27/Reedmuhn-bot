@@ -57,6 +57,49 @@ NODE_RETRY_MAX_SECONDS = 300
 NODE_SUPERVISOR_INTERVAL_SECONDS = 30
 
 
+# The "now playing" panel the bot posts (voicelink/views/controller.py and
+# Player.build_embed). Vocard reads this from its settings.json, which
+# Reedmuhn doesn't ship, so without it the panel crashed with
+# "'NoneType' object is not iterable". Placeholders are @@name@@ (see
+# voicelink/placeholders.py). Each row is a list of {button: options}; a
+# button with "states" picks the entry matching its current state.
+DEFAULT_CONTROLLER = {
+    "embeds": {
+        "active": {
+            "author": {"name": "Now playing in @@channel_name@@", "icon_url": "@@bot_icon@@"},
+            "description": ("**[@@track_name@@](@@track_url@@)**\n"
+                            "By @@track_author@@ · @@track_duration@@\n"
+                            "Requested by @@track_requester_mention@@ · DJ: @@dj@@"),
+            "footer": {"text": "Queue: @@queue_length@@ · Volume: @@volume@@% · Loop: @@loop_mode@@"},
+            "image": "@@track_thumbnail@@",
+            "color": "@@track_color@@",
+        },
+        "inactive": {
+            "title": {"name": "Nothing is playing"},
+            "description": "Use `/music play` to start something.",
+            "color": "@@default_embed_color@@",
+        },
+    },
+    "buttons": [
+        {
+            "back": {"emoji": "⏮️"},
+            "play-pause": {"states": {"pause": {"emoji": "⏸️"}, "resume": {"emoji": "▶️", "style": "green"}}},
+            "skip": {"emoji": "⏭️"},
+            "stop": {"emoji": "⏹️", "style": "red"},
+            "loop": {"states": {"off": {"emoji": "➡️"}, "track": {"emoji": "🔂"}, "queue": {"emoji": "🔁"}}},
+        },
+        {
+            "volumedown": {"emoji": "🔉"},
+            "volumemute": {"states": {"muted": {"emoji": "🔇"}, "mute": {"emoji": "🔊"}}},
+            "volumeup": {"emoji": "🔊"},
+            "shuffle": {"emoji": "🔀"},
+            "lyrics": {"emoji": "📜"},
+        },
+        {"tracks": {"label": "Jump to a song in the queue", "max_options": 10}},
+    ],
+}
+
+
 class Music(commands.Cog, name="Music"):
     music = app_commands.Group(name="music", description="Music playback, queues, effects, lyrics, and playlists")
     playlist = app_commands.Group(name="playlist", description="Manage your saved playlists", parent=music)
@@ -99,6 +142,7 @@ class Music(commands.Cog, name="Music"):
                 "twitch": {"emoji": "🟣", "color": "9B4AFF"},
                 "others": {"emoji": "🔗", "color": "B3B3B3"},
             },
+            "default_controller": DEFAULT_CONTROLLER,
             "timer_settings": {
                 "inactive_player_cleanup": int(os.environ.get("MUSIC_INACTIVE_CLEANUP", "600")),
                 "cache_cleanup": 43200,
