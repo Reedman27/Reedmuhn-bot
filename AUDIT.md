@@ -94,7 +94,7 @@ check ownership.
 | One shared SQLite connection per process with Python's implicit transactions; a method that raises between `execute` and `commit` leaves its partial write to be committed by the next unrelated call. | Low (needs a mid-method error); could commit half an update. | Refactor write methods to `with conn:` blocks (≈300 methods - deliberately not done blind). |
 | `on_ready` resyncs every member of every guild synchronously. | Startup stall on very large servers. | Batch/async if you join big servers. |
 | Podman/compose can't restart a container that is *unhealthy* but still running. | A bot stuck without Discord stays stuck. | Check `podman ps`; optionally a timer running `podman healthcheck run mybot \|\| podman restart mybot`. |
-| `lavalink/Dockerfile` downloads `Lavalink.jar` without a checksum. | Supply-chain trust in GitHub releases. | Add a SHA-256 check when bumping versions. |
+| ~~`lavalink/Dockerfile` downloads `Lavalink.jar` without a checksum.~~ | Supply-chain trust in GitHub releases. | **Fixed 2026-12-21:** the build stops unless the jar matches `LAVALINK_SHA256`. Change it together with `LAVALINK_VERSION`. |
 | `genius` lyrics provider needs `lyricsgenius` + token (not installed). | Choosing it gives "Lyrics lookup failed". | Documented; use `lrclib`. |
 | `!help` default prefix command exists although all commands are slash commands. | Cosmetic. | `help_command=None` if unwanted. |
 | Cog hot-reload re-registers WebUI wake handlers (duplicates). | Only on manual reload; extra polling. | Unregister in `cog_unload`. |

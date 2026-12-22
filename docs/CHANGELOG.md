@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - security: check the Lavalink download (2026-12-21)
+
+- The Lavalink image build now verifies `Lavalink.jar` against a SHA-256 and
+  stops if it doesn't match. When you change `LAVALINK_VERSION`, change
+  `LAVALINK_SHA256` too.
+- The three Dockerfiles use full base image names (`docker.io/library/...`):
+  Podman refuses short names when there is no terminal, so scripted builds failed.
+
 ## Unreleased - fix: bugs found in the follow-up audits (2026-12-21)
 
 - **Level and invite rewards can't be a role with moderation or admin

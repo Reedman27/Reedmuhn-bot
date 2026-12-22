@@ -7,12 +7,16 @@
 # Lavalink is a separate project (https://github.com/lavalink-devs/Lavalink,
 # MIT License) - this Dockerfile just packages it with ReedMuhn's config,
 # it doesn't modify Lavalink itself.
-FROM eclipse-temurin:21-jre-jammy
+FROM docker.io/library/eclipse-temurin:21-jre-jammy
 
 ARG LAVALINK_VERSION=4.2.2
+# SHA-256 of that version's Lavalink.jar: change both together. GitHub lists it
+# next to the file on the release page.
+ARG LAVALINK_SHA256=8cb801e591072c3689fafd71ccf571a95a4ead3cc35dfc045e157d763d89119a
 WORKDIR /opt/Lavalink
 
 ADD https://github.com/lavalink-devs/Lavalink/releases/download/${LAVALINK_VERSION}/Lavalink.jar /opt/Lavalink/Lavalink.jar
+RUN echo "${LAVALINK_SHA256}  /opt/Lavalink/Lavalink.jar" | sha256sum -c -
 COPY application.yml /opt/Lavalink/application.yml
 COPY --chmod=755 entrypoint.sh /opt/Lavalink/entrypoint.sh
 

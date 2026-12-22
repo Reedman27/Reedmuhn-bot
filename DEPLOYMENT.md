@@ -272,7 +272,7 @@ handles SIGTERM itself. SQLite in WAL mode is crash-safe even on a hard kill.
 | Single-host design | ⚠️ One bot process, one SQLite file. Fine for a hobby/community bot on one machine; not designed for sharding or multiple replicas. |
 | Unhealthy → restart | ✅ The bot restarts itself: a watchdog exits the process after 15 minutes without Discord (`WATCHDOG_TIMEOUT_SECONDS`), even if it is frozen, and the restart policy starts a new one. Crashed background loops are restarted within 30 s. Quadlets also need `Restart=always` and `HealthOnFailure=kill` (section 3). |
 | Live Discord / Lavalink testing | ⚠️ Not performed in this audit (no credentials or Lavalink available). See `AUDIT.md`. |
-| Lavalink image download | ⚠️ `lavalink/Dockerfile` downloads `Lavalink.jar` from GitHub without a checksum. |
+| Lavalink image download | ✅ The build checks `Lavalink.jar` against a SHA-256 in `lavalink/Dockerfile`. The YouTube plugin, which Lavalink downloads itself at start, is pinned to a commit but has no checksum. |
 
 Verdict: **ready for a self-hosted single-server deployment** once you have
 done one live smoke test (log in, run a few commands, one dashboard action,
