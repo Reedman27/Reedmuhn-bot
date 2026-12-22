@@ -219,7 +219,8 @@ step), Docker/Podman compose, GitHub Actions.
 ## Development & AI Assistance
 
 Reedmuhn Bot was developed with substantial assistance from Anthropic's Claude
-AI models, primarily Claude Sonnet 5.5 and Claude Opus 5.5.
+AI models, primarily Claude Sonnet 5.5, Claude Opus 5.5 and
+Claude Opus 5.6.
 
 These models assisted with software architecture, implementation, debugging,
 code reviews, testing, documentation, and ongoing development.
