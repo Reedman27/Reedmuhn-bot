@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-import json
 from typing import Optional
 import logging
 import time
@@ -20,6 +19,9 @@ logger = logging.getLogger("moderation")
 # Replies echo the moderator's reason publicly. Mention the member, but never
 # let text in a reason ping @everyone or a role through the bot.
 REPLY_MENTIONS = discord.AllowedMentions(everyone=False, roles=False, users=True)
+# Discord refuses audit-log reasons over 512 characters, which used to make the
+# whole ban/kick/mute fail. The limit is shown in the command itself.
+Reason = app_commands.Range[str, 1, 400]
 # Channel types that have a message history the bot can purge.
 PURGEABLE_CHANNELS = (discord.TextChannel, discord.Thread, discord.VoiceChannel, discord.StageChannel)
 
@@ -53,7 +55,7 @@ class Moderation(commands.Cog):
         # User, not Member: also works for someone who already left or was
         # banned (paste their ID), the usual case after a spam raid.
         user: discord.User = None,
-        reason: str = "Manual message purge",
+        reason: Reason = "Manual message purge",
     ):
         channel = interaction.channel
         if interaction.guild is None or not isinstance(channel, PURGEABLE_CHANNELS):
@@ -136,20 +138,10 @@ class Moderation(commands.Cog):
     async def tempban(
         self,
         interaction: discord.Interaction,
-        user: discord.Member,
+        user: discord.User,
         duration: str,
-        reason: str = "No reason given",
+        reason: Reason = "No reason given",
     ):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-
-        if not can_moderate(interaction.user, user):
-            await interaction.response.send_message(
-                "You can't moderate someone with an equal or higher role than you.", ephemeral=True
-            )
-            return
-
         try:
             seconds = parse_duration(duration)
         except ValueError:
@@ -162,27 +154,9 @@ class Moderation(commands.Cog):
             await interaction.response.send_message("Tempban duration must be between 1 second and 365 days.", ephemeral=True)
             return
 
-        # Ban immediately, same as a normal ban.
-        try:
-            await interaction.guild.ban(user, reason=reason, delete_message_seconds=0)
-        except discord.Forbidden:
-            await interaction.response.send_message(
-                "I can't ban that member - check my role is above theirs and I have Ban Members.",
-                ephemeral=True,
-            )
-            return
-
-        # Store the unban time so the background scheduler can unban them
-        # later even if the bot restarts before then.
-        run_at = int(time.time()) + seconds
-        scheduler.schedule_unban(self.bot.db, interaction.guild.id, user.id, run_at)
-        case_number = self.bot.db.record_member_history(interaction.guild.id, user.id, "tempban", interaction.user.id, reason, f"duration_seconds={seconds}", is_case=True)
-
-        await interaction.response.send_message(
-            f"Banned {user.mention} (Case #{case_number}) for {format_duration(seconds)}. Reason: {reason}",
-            allowed_mentions=REPLY_MENTIONS,
-        )
-
+        await self._run_and_reply(
+            interaction, user.id, "tempban", seconds, reason,
+            lambda case: f"Banned {user.mention}{self._case(case)} for {format_duration(seconds)}. Reason: {reason}")
 
     @moderation.command(name="tempnick", description="Temporarily change your nickname (or someone else's, with permission)")
     @app_commands.describe(
@@ -226,7 +200,7 @@ class Moderation(commands.Cog):
             member_roles = {role.id for role in interaction.user.roles}
             if not tempnick_self_allowed(mode, member_roles, configured_roles):
                 await interaction.response.send_message(
-                    "You're not allowed to use /tempnick on this server right now.", ephemeral=True
+                    "You're not allowed to use `/moderation tempnick` on this server right now.", ephemeral=True
                 )
                 return
 
@@ -253,16 +227,20 @@ class Moderation(commands.Cog):
         except discord.Forbidden:
             await interaction.response.send_message(
                 "I can't change that nickname - check that my role sits above theirs "
-                "and that I have the Manage Nicknames permission.",
+                "and that I have the Manage Nicknames permission. (Nobody can change the server owner's.)",
                 ephemeral=True,
             )
+            return
+        except discord.HTTPException as exc:
+            await interaction.response.send_message(f"Discord rejected that nickname: {exc}", ephemeral=True)
             return
 
         run_at = int(time.time()) + seconds
         scheduler.schedule_nick_revert(self.bot.db, interaction.guild.id, run_at, target.id, original_nick)
 
         await interaction.response.send_message(
-            f"Changed {target.mention}'s nickname to \"{nickname}\" for {format_duration(seconds)}."
+            f"Changed {target.mention}'s nickname to \"{nickname}\" for {format_duration(seconds)}.",
+            allowed_mentions=discord.AllowedMentions(users=[target]),
         )
 
     @moderation.command(name="removetempnick", description="End a member's temporary nickname early and restore their original one")
@@ -273,13 +251,7 @@ class Moderation(commands.Cog):
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
 
-        event = None
-        for event_id, _name, _run_at, data in self.bot.db.list_scheduled_events(interaction.guild.id, "revert_nick"):
-            parsed = json.loads(data)
-            if parsed["user_id"] == user.id:
-                event = (event_id, parsed)
-                break
-
+        event = self.bot.db.get_user_event(interaction.guild.id, "revert_nick", user.id)
         if event is None:
             await interaction.response.send_message(f"{user.mention} doesn't have a temp nickname pending.", ephemeral=True)
             return
@@ -329,7 +301,7 @@ class Moderation(commands.Cog):
     @moderation.command(name="warn", description="Warn a member")
     @app_commands.describe(user="Who to warn", reason="Why they're being warned", rule="Rule number they broke (see /rule list) - optional")
     @manager_or_permission("moderate_members")
-    async def warn(self, interaction: discord.Interaction, user: discord.Member, reason: str, rule: int | None = None):
+    async def warn(self, interaction: discord.Interaction, user: discord.Member, reason: Reason, rule: int | None = None):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
@@ -362,7 +334,7 @@ class Moderation(commands.Cog):
 
         try:
             await user.send(f"You were warned in **{interaction.guild.name}**: {reason}")
-        except discord.Forbidden:
+        except discord.HTTPException:
             pass  # DMs closed - the mod-facing message above already confirms the warn happened
 
         automod_cog = self.bot.get_cog("AutoMod")
@@ -372,7 +344,7 @@ class Moderation(commands.Cog):
     @moderation.command(name="warnings", description="List a member's warnings")
     @app_commands.describe(user="Whose warnings to list")
     @manager_or_permission("moderate_members")
-    async def warnings(self, interaction: discord.Interaction, user: discord.Member):
+    async def warnings(self, interaction: discord.Interaction, user: discord.User):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
@@ -403,7 +375,7 @@ class Moderation(commands.Cog):
     @moderation.command(name="clearwarns", description="Clear all warnings for a member")
     @app_commands.describe(user="Whose warnings to clear")
     @manager_or_permission("moderate_members")
-    async def clearwarns(self, interaction: discord.Interaction, user: discord.Member):
+    async def clearwarns(self, interaction: discord.Interaction, user: discord.User):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
@@ -449,7 +421,7 @@ class Moderation(commands.Cog):
                 permissions=discord.Permissions.none(),
                 reason="Auto-created by /mute",
             )
-        except discord.Forbidden:
+        except discord.HTTPException:
             return None
 
         self.bot.db.set_muted_role(guild.id, role.id)
@@ -539,7 +511,11 @@ class Moderation(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
-        """Reconciles a strip-mute role stash when somebody rejoins.
+        """Keeps a mute in place, and its role stash right, when somebody rejoins.
+
+        Leaving drops every role, so without this a muted member could leave
+        and rejoin to talk again. While the timed unmute is still pending the
+        Muted role goes straight back on.
 
         If a member left while strip-muted, the scheduled unmute fired against
         a member who wasn't there, so their stashed roles stayed in the
@@ -549,13 +525,26 @@ class Moderation(commands.Cog):
         the filtering - deleted roles, managed roles, roles that have moved
         above the bot, and roles sticky-roles already restored are all skipped.
         """
+        pending = self.bot.db.get_user_event(member.guild.id, "unmute_role", member.id)
+        if pending is not None:
+            # Still muted - the scheduled unmute owns the role restore.
+            role = member.guild.get_role(int(pending[1].get("role_id") or 0))
+            if role is not None and role not in member.roles:
+                try:
+                    await member.add_roles(role, reason="Rejoined while muted")
+                except discord.HTTPException as exc:
+                    logger.warning("couldn't re-mute %s after a rejoin in guild %s: %s", member.id, member.guild.id, exc)
+            return
         if not self.bot.db.get_stripped_roles(member.guild.id, member.id):
             return
-        if self.bot.db.has_pending_unmute(member.guild.id, member.id):
-            return  # still muted - the scheduled unmute owns the restore
         await restore_stripped_roles(
             self.bot.db, member.guild, member, reason="Restoring roles stripped by an expired mute",
         )
+
+    @commands.Cog.listener()
+    async def on_member_unban(self, guild: discord.Guild, user: discord.User):
+        """Any unban, from here or Discord's own menu, ends a tempban's timer."""
+        self.bot.db.cancel_user_events(guild.id, "unban", user.id)
 
     @commands.Cog.listener()
     async def on_guild_channel_create(self, channel):
@@ -685,13 +674,21 @@ class Moderation(commands.Cog):
                 await member.edit(roles=kept + [role], reason=reason)
             except discord.Forbidden:
                 return False, "missing permission or role hierarchy to strip roles and add the Muted role"
+            except discord.HTTPException as exc:
+                return False, f"Discord rejected it: {exc}"
             if stripped:
-                self.bot.db.save_stripped_roles(guild.id, member.id, [r.id for r in stripped])
+                # Add to what an earlier, still-running mute saved; replacing
+                # it would lose those roles for good.
+                saved = self.bot.db.get_stripped_roles(guild.id, member.id)
+                self.bot.db.save_stripped_roles(
+                    guild.id, member.id, list(dict.fromkeys(saved + [r.id for r in stripped])))
         else:
             try:
                 await member.add_roles(role, reason=reason)
             except discord.Forbidden:
                 return False, "missing permission or role hierarchy to add the Muted role"
+            except discord.HTTPException as exc:
+                return False, f"Discord rejected it: {exc}"
 
         run_at = int(time.time()) + seconds
         scheduler.schedule_role_unmute(self.bot.db, guild.id, run_at, member.id, role.id)
@@ -700,7 +697,7 @@ class Moderation(commands.Cog):
     @moderation.command(name="mute", description="Temporarily mute a member with the server's configured Muted role")
     @app_commands.describe(user="Member to mute", duration="How long, e.g. 10m, 1h, 1d", reason="Why the member is being muted")
     @manager_or_permission("moderate_members")
-    async def mute(self, interaction: discord.Interaction, user: discord.Member, duration: str, reason: str = "No reason given"):
+    async def mute(self, interaction: discord.Interaction, user: discord.Member, duration: str, reason: Reason = "No reason given"):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
@@ -753,30 +750,8 @@ class Moderation(commands.Cog):
     @app_commands.describe(user="Who to unmute")
     @manager_or_permission("moderate_members")
     async def unmute(self, interaction: discord.Interaction, user: discord.Member):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-
-        cfg = self.bot.db.get_guild_config(interaction.guild.id)
-        role = interaction.guild.get_role(cfg["muted_role_id"]) if cfg["muted_role_id"] else None
-
-        if role is None or role not in user.roles:
-            await interaction.response.send_message(f"{user.mention} doesn't have the Muted role.", ephemeral=True)
-            return
-
-        try:
-            await user.remove_roles(role, reason=f"Unmuted by {interaction.user}")
-        except discord.Forbidden:
-            await interaction.response.send_message(
-                "I can't remove that member's Muted role - check my role is above theirs.", ephemeral=True
-            )
-            return
-
-        await restore_stripped_roles(self.bot.db, interaction.guild, user, reason=f"Unmuted by {interaction.user}")
-
-        self.bot.db.record_member_history(interaction.guild.id, user.id, "unmute", interaction.user.id, "Manual unmute")
-        await interaction.response.send_message(f"Unmuted {user.mention}.")
-        await self._log_action(interaction.guild, "Unmuted", user, interaction.user)
+        await self._run_and_reply(interaction, user.id, "unmute_role", None, "Manual unmute",
+                                  lambda _case: f"Unmuted {user.mention}.")
 
     # ---- ban / unban / timeout / untimeout ----
     # These go through the same code as the dashboard's moderation queue
@@ -812,14 +787,14 @@ class Moderation(commands.Cog):
     @moderation.command(name="ban", description="Ban someone, even if they've already left the server")
     @app_commands.describe(user="Who to ban (pick a member, or paste a user ID)", reason="Reason for the ban")
     @manager_or_permission("ban_members")
-    async def ban(self, interaction: discord.Interaction, user: discord.User, reason: str = "No reason given"):
+    async def ban(self, interaction: discord.Interaction, user: discord.User, reason: Reason = "No reason given"):
         await self._run_and_reply(interaction, user.id, "ban", None, reason,
                                   lambda case: f"Banned {user.mention}{self._case(case)}. Reason: {reason}")
 
     @moderation.command(name="unban", description="Lift a ban")
     @app_commands.describe(user="Who to unban (paste their user ID)", reason="Why the ban is being lifted")
     @manager_or_permission("ban_members")
-    async def unban(self, interaction: discord.Interaction, user: discord.User, reason: str = "No reason given"):
+    async def unban(self, interaction: discord.Interaction, user: discord.User, reason: Reason = "No reason given"):
         await self._run_and_reply(interaction, user.id, "unban", None, reason,
                                   lambda _case: f"Unbanned {user.mention}. Reason: {reason}")
 
@@ -827,7 +802,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(user="Who to time out", duration="How long, e.g. 10m, 1h, 1d", reason="Reason for the timeout")
     @manager_or_permission("moderate_members")
     async def timeout(self, interaction: discord.Interaction, user: discord.Member, duration: str,
-                      reason: str = "No reason given"):
+                      reason: Reason = "No reason given"):
         try:
             seconds = parse_duration(duration)
         except ValueError:
@@ -841,7 +816,7 @@ class Moderation(commands.Cog):
     @moderation.command(name="untimeout", description="End a member's timeout early")
     @app_commands.describe(user="Whose timeout to end", reason="Why it's being ended early")
     @manager_or_permission("moderate_members")
-    async def untimeout(self, interaction: discord.Interaction, user: discord.Member, reason: str = "No reason given"):
+    async def untimeout(self, interaction: discord.Interaction, user: discord.Member, reason: Reason = "No reason given"):
         if not user.is_timed_out():
             await interaction.response.send_message(f"{user.mention} isn't timed out.", ephemeral=True)
             return
@@ -853,28 +828,9 @@ class Moderation(commands.Cog):
     @moderation.command(name="kick", description="Kick a member")
     @app_commands.describe(user="Who to kick", reason="Reason for the kick")
     @manager_or_permission("kick_members")
-    async def kick(self, interaction: discord.Interaction, user: discord.Member, reason: str = "No reason given"):
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-
-        if not can_moderate(interaction.user, user):
-            await interaction.response.send_message(
-                "You can't moderate someone with an equal or higher role than you.", ephemeral=True
-            )
-            return
-
-        try:
-            await user.kick(reason=reason)
-        except discord.Forbidden:
-            await interaction.response.send_message(
-                "I can't kick that member - check my role is above theirs.", ephemeral=True
-            )
-            return
-
-        case_number = self.bot.db.record_member_history(interaction.guild.id, user.id, "kick", interaction.user.id, reason, is_case=True)
-        await interaction.response.send_message(f"Kicked {user.mention} (Case #{case_number}). Reason: {reason}",
-                                                allowed_mentions=REPLY_MENTIONS)
+    async def kick(self, interaction: discord.Interaction, user: discord.Member, reason: Reason = "No reason given"):
+        await self._run_and_reply(interaction, user.id, "kick", None, reason,
+                                  lambda case: f"Kicked {user.mention}{self._case(case)}. Reason: {reason}")
 
 
 async def setup(bot: commands.Bot):

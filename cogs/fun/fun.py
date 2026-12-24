@@ -216,7 +216,7 @@ class Fun(commands.Cog):
     @app_commands.describe(text="Text to mock")
     @app_commands.checks.cooldown(3, 10.0)
     @utils.toggleable("mock")
-    async def mock(self, interaction: discord.Interaction, text: str):
+    async def mock(self, interaction: discord.Interaction, text: app_commands.Range[str, 1, 1900]):
         mocked = "".join(c.upper() if i % 2 else c.lower() for i, c in enumerate(text))
         await interaction.response.send_message(mocked)
 
@@ -224,7 +224,7 @@ class Fun(commands.Cog):
     @app_commands.describe(text="Text to reverse")
     @app_commands.checks.cooldown(3, 10.0)
     @utils.toggleable("reverse")
-    async def reverse(self, interaction: discord.Interaction, text: str):
+    async def reverse(self, interaction: discord.Interaction, text: app_commands.Range[str, 1, 1900]):
         await interaction.response.send_message(text[::-1])
 
 

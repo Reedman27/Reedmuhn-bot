@@ -25,6 +25,8 @@ Sign in with Discord, pick your server, open **Dashboard Access** (Moderation & 
 By default (nothing changed) the owner, Administrators and anyone with Manage Server get full access, and all of them can edit the access list. Once you switch to *Only the owner and the people below*, only the owner (and the people you list, at the level you give them) get in, and only the owner can edit the list. Sign-in details: [AUTHENTICATION.md](AUTHENTICATION.md).
 
 ## 4. Turn on the essentials
+In Discord, run `/setup`: it lists the permissions the bot is missing, anything configured that can't work (a deleted channel, a role above the bot's) and what isn't turned on yet, with the command or page for each.
+
 1. **Logging** - auto-create the log channels. They're private and named with a `🔒┊` prefix (`🔒┊message-logs`, `🔒┊member-logs`, ...); unprefixed channels from older versions are reused and renamed when Discord allows it, and channels you picked yourself are left alone.
 2. **AutoMod**, **Raid Detection**, **Anti-Nuke** - pick your thresholds.
 3. **Welcome & Roles**, **Verification** - greet and gate new members.

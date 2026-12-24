@@ -61,16 +61,7 @@ class ModerationMixin:
         hasn't expired yet the stash has to stay put, and if it has, their
         roles can be handed back immediately rather than sitting stashed
         forever because the scheduled unmute fired while they were gone."""
-        for (raw,) in self.conn.execute(
-            "SELECT data FROM scheduled_events WHERE guild_id=? AND event_name='unmute_role'", (guild_id,)
-        ):
-            try:
-                data = json.loads(raw)
-            except (TypeError, json.JSONDecodeError):
-                continue
-            if int(data.get("user_id", -1)) == int(user_id):
-                return True
-        return False
+        return self.get_user_event(guild_id, "unmute_role", user_id) is not None
 
     def get_stripped_roles(self, guild_id: int, user_id: int) -> list[int]:
         """Read the roles stashed by a strip-roles mute without clearing them."""

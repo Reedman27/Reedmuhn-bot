@@ -18,7 +18,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from core.roles import auto_grant_problem, configure_grant_problem
-from core.utils import manager_or_permission
+from core.utils import manager_or_permission, missing_channel_permissions
 
 logger = logging.getLogger("verification")
 
@@ -105,8 +105,8 @@ class Verification(commands.Cog):
         if channel is None or not isinstance(channel, discord.TextChannel):
             return "The configured verification channel no longer exists."
         me = guild.me
-        if me is not None and not channel.permissions_for(me).send_messages:
-            return "The bot can't send messages in that channel."
+        if (problem := missing_channel_permissions(channel, me, "send_messages", "embed_links")):
+            return problem
 
         embed = discord.Embed(
             title="Verification",
@@ -171,7 +171,28 @@ class Verification(commands.Cog):
         if error:
             await interaction.followup.send(f"Saved, but couldn't post the message: {error}", ephemeral=True)
         else:
-            await interaction.followup.send(f"Verification is set up in {channel.mention}.", ephemeral=True)
+            await interaction.followup.send(
+                f"Verification is set up in {channel.mention}." + self._gate_notes(interaction.guild, channel, role),
+                ephemeral=True)
+
+    @staticmethod
+    def _gate_notes(guild: discord.Guild, channel: discord.TextChannel, role: discord.Role) -> str:
+        """What the admin still has to do. The button only gives a role; it's
+        the channel permissions that keep unverified people out."""
+        notes = ""
+        everyone = guild.default_role
+        if not channel.permissions_for(everyone).view_channel:
+            notes += f"\n⚠️ New members can't see {channel.mention}. Allow **View Channel** there for @everyone."
+        still_open = [c for c in guild.text_channels
+                      if c.id != channel.id and c.permissions_for(everyone).view_channel]
+        if still_open:
+            shown = ", ".join(c.mention for c in still_open[:5]) + (" and more" if len(still_open) > 5 else "")
+            notes += (
+                f"\n⚠️ **One more step:** people who haven't verified can still see {len(still_open)} other "
+                f"channel(s): {shown}. In each channel or category you want to protect, open Edit > Permissions, "
+                f"turn **View Channel** off for @everyone and on for {role.mention}."
+            )
+        return notes
 
     @verification.command(name="off", description="Turn off the verification button")
     @manager_or_permission("manage_guild")

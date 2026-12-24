@@ -28,6 +28,9 @@ WORK_COOLDOWN = 3600
 # feed that republishes its whole history can't spam a channel. Exceeding it is
 # logged rather than silently skipped.
 FEED_MAX_BACKLOG = 50
+# Discord allows 2 renames per channel per 10 minutes. Going over makes the
+# rename wait for minutes, which held up every other server's counters too.
+COUNTER_RENAME_INTERVAL = 6 * 60
 WORK_MIN, WORK_MAX = 20, 80
 WORK_FLAVOR = [
     "🛠️ You fixed some bugs for a local business.",
@@ -44,6 +47,7 @@ class Extras(commands.Cog):
 
     def __init__(self, bot):
         self.bot = bot
+        self._counter_renamed: dict[int, float] = {}
         self.counter_loop.start()
         self.notification_loop.start()
         self.giveaway_loop.start()
@@ -344,35 +348,53 @@ class Extras(commands.Cog):
     @extras.command(name="giveaway", description="Start a giveaway")
     @app_commands.checks.has_permissions(manage_guild=True)
     @app_commands.describe(duration_minutes="How long it runs", winners="Number of winners", prize="Prize text")
-    async def giveaway(self, interaction: discord.Interaction, duration_minutes: app_commands.Range[int, 1, 10080], winners: app_commands.Range[int, 1, 20], prize: str):
+    async def giveaway(self, interaction: discord.Interaction, duration_minutes: app_commands.Range[int, 1, 10080], winners: app_commands.Range[int, 1, 20], prize: app_commands.Range[str, 1, 200]):
+        channel = interaction.channel
+        problem = utils.missing_channel_permissions(
+            channel, interaction.guild.me, "send_messages", "embed_links", "add_reactions", "read_message_history")
+        if problem:
+            return await interaction.response.send_message(problem, ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
         end_at = int(time.time()) + duration_minutes * 60
         embed = discord.Embed(title="🎉 Giveaway!", description=f"**{prize}**\nReact with 🎉 to enter.\nEnds <t:{end_at}:R>")
-        msg = await interaction.channel.send(embed=embed)
-        await msg.add_reaction("🎉")
+        try:
+            msg = await channel.send(embed=embed)
+            await msg.add_reaction("🎉")
+        except discord.HTTPException as exc:
+            return await interaction.followup.send(f"Discord wouldn't let me start the giveaway: {exc}", ephemeral=True)
         self.db.conn.execute(
             "INSERT INTO extras_giveaways(guild_id,channel_id,message_id,prize,winners,end_at,ended) VALUES(?,?,?,?,?,?,0)",
-            (interaction.guild_id, interaction.channel.id, msg.id, prize, winners, end_at),
+            (interaction.guild_id, channel.id, msg.id, prize, winners, end_at),
         )
         self.db.conn.commit()
-        await interaction.response.send_message(f"Giveaway started: {msg.jump_url}", ephemeral=True)
+        await interaction.followup.send(f"Giveaway started: {msg.jump_url}", ephemeral=True)
 
     @extras.command(name="giveaway-end", description="End a giveaway now")
     @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.describe(message_id="The giveaway message's link or ID")
     async def giveaway_end(self, interaction: discord.Interaction, message_id: str):
         try:
-            mid = int(message_id)
+            mid = int(message_id.strip().rstrip("/").rsplit("/", 1)[-1])
         except ValueError:
-            return await interaction.response.send_message("Invalid message ID.", ephemeral=True)
+            return await interaction.response.send_message(
+                "That isn't a message link or ID. Right-click the giveaway and choose Copy Message Link.", ephemeral=True)
+        # Only this server's giveaways: IDs are global, so without this anyone
+        # with Manage Server somewhere could end another server's.
+        if self.db.conn.execute(
+            "SELECT 1 FROM extras_giveaways WHERE message_id=? AND guild_id=?", (mid, interaction.guild_id)
+        ).fetchone() is None:
+            return await interaction.response.send_message("Giveaway not found in this server.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
         try:
             ok = await self._end_giveaway(mid)
         except Exception:
             logger.exception("Could not finish giveaway %s from slash command", mid)
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "I couldn't announce the winners. The giveaway will remain active and be retried.",
                 ephemeral=True,
             )
             return
-        await interaction.response.send_message("Giveaway ended." if ok else "Giveaway not found or already ended.", ephemeral=True)
+        await interaction.followup.send("Giveaway ended." if ok else "Giveaway not found or already ended.", ephemeral=True)
 
     async def _end_giveaway(self, message_id):
         # Claim the giveaway atomically before doing any Discord work. The
@@ -401,9 +423,13 @@ class Extras(commands.Cog):
             self.db.conn.commit()
 
         guild = self.bot.get_guild(row[0])
-        channel = guild.get_channel(row[1]) if guild else None
+        if guild is None:
+            unclaim()  # not connected to that server right now
+            return False
+        channel = guild.get_channel(row[1]) or guild.get_thread(row[1])
         if not channel:
-            unclaim()
+            # Deleted, so there's nowhere to announce it. It stays ended;
+            # putting it back made the loop retry it every minute forever.
             return False
         try:
             msg = await channel.fetch_message(row[2])
@@ -418,7 +444,8 @@ class Extras(commands.Cog):
         users = []
         if reaction:
             try:
-                users = [u async for u in reaction.users() if not u.bot]
+                # Someone who has left the server can't claim a prize.
+                users = [u async for u in reaction.users() if not u.bot and guild.get_member(u.id) is not None]
             except Exception:
                 unclaim()
                 raise
@@ -501,6 +528,10 @@ class Extras(commands.Cog):
                 # rate limits (and the loop stalled waiting them out).
                 if channel.name == new_name:
                     continue
+                now = time.monotonic()
+                if now - self._counter_renamed.get(cid, float("-inf")) < COUNTER_RENAME_INTERVAL:
+                    continue
+                self._counter_renamed[cid] = now
                 await channel.edit(name=new_name)
             except (discord.Forbidden, discord.HTTPException):
                 pass

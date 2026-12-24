@@ -98,7 +98,8 @@ def test_feb_29_is_announced_once_every_year(db, monkeypatch, today, expected):
         sent.append(text)
 
     cog = bd.Birthdays.__new__(bd.Birthdays)
-    cog.bot = SimpleNamespace(db=db, get_channel=lambda c: SimpleNamespace(send=send))
+    cog.bot = SimpleNamespace(db=db, get_guild=lambda g: None,
+                              get_channel=lambda c: SimpleNamespace(send=send))
     asyncio.run(cog._announce_due_birthdays())
     asyncio.run(cog._announce_due_birthdays())
     assert len(sent) == expected

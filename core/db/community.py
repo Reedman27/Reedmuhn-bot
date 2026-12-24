@@ -34,9 +34,12 @@ class CommunityMixin:
         return cur.fetchall()
 
     def lookup_custom_command(self, guild_id: int, trigger: str) -> Optional[str]:
+        # Ignores case, because phones capitalize "!Rules". An exact match
+        # still wins when both spellings exist.
         cur = self.conn.execute(
-            "SELECT response FROM custom_commands WHERE guild_id = ? AND trigger = ?",
-            (guild_id, trigger),
+            "SELECT response FROM custom_commands WHERE guild_id = ? AND lower(trigger) = lower(?) "
+            "ORDER BY trigger = ? DESC LIMIT 1",
+            (guild_id, trigger, trigger),
         )
         row = cur.fetchone()
         return row[0] if row else None

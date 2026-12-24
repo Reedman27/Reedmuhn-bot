@@ -18,7 +18,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.utils import fit_lines, manager_or_permission
+from core.utils import fit_lines, manager_or_permission, missing_channel_permissions
 
 logger = logging.getLogger("reports")
 
@@ -33,7 +33,7 @@ class Reports(commands.Cog):
 
     @report_group.command(name="send", description="Report a member to the staff team")
     @app_commands.describe(user="Who you're reporting", reason="What happened")
-    async def report(self, interaction: discord.Interaction, user: discord.Member, reason: str):
+    async def report(self, interaction: discord.Interaction, user: discord.Member, reason: app_commands.Range[str, 1, MAX_REASON_LENGTH]):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
@@ -43,8 +43,6 @@ class Reports(commands.Cog):
         if user.bot:
             await interaction.response.send_message("You can't report a bot.", ephemeral=True)
             return
-        reason = reason[:MAX_REASON_LENGTH]
-
         report_id = self.bot.db.create_report(interaction.guild.id, interaction.user.id, user.id, reason)
         await interaction.response.send_message(
             "Thanks - your report has been sent to the staff team.", ephemeral=True
@@ -66,8 +64,8 @@ class Reports(commands.Cog):
                 embed.set_footer(text="Review this on the dashboard's Reports page")
                 try:
                     await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-                except discord.Forbidden:
-                    logger.warning("missing permission to post report notification in guild %s", interaction.guild.id)
+                except discord.HTTPException:
+                    logger.warning("couldn't post report notification in guild %s", interaction.guild.id)
 
     @report_group.command(name="list", description="List open member reports")
     @manager_or_permission("moderate_members")
@@ -101,7 +99,8 @@ class Reports(commands.Cog):
             return
         self.bot.db.set_report_channel(interaction.guild.id, channel.id if channel else None)
         if channel:
-            await interaction.response.send_message(f"New reports will be posted in {channel.mention}.")
+            problem = missing_channel_permissions(channel, interaction.guild.me, "send_messages", "embed_links")
+            await interaction.response.send_message(f"New reports will be posted in {channel.mention}." + (f"\n⚠️ {problem}" if problem else ""))
         else:
             await interaction.response.send_message("Report notifications turned off. Reports still land on the dashboard.")
 

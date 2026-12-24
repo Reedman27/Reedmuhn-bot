@@ -67,6 +67,27 @@ class SchedulingMixin:
             params.append(event_name)
         return self.conn.execute(query, params).fetchone()
 
+    def get_user_event(self, guild_id: int, event_name: str, user_id: int) -> Optional[tuple[int, dict]]:
+        """(event id, data) of this member's soonest pending event of one
+        kind ('unban', 'unmute_role', 'revert_nick'), or None."""
+        for event_id, _name, _run_at, raw_data in self.list_scheduled_events(guild_id, event_name):
+            try:
+                data = json.loads(raw_data)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if int(data.get("user_id", -1)) == int(user_id):
+                return event_id, data
+        return None
+
+    def cancel_user_events(self, guild_id: int, event_name: str, user_id: int) -> int:
+        """Drop every pending event of one kind for a member, e.g. the timed
+        unban once somebody bans them for good. Returns how many there were."""
+        cancelled = 0
+        while (event := self.get_user_event(guild_id, event_name, user_id)) is not None:
+            self.delete_scheduled_event(event[0], guild_id)
+            cancelled += 1
+        return cancelled
+
     def replace_role_unmute_event(self, guild_id: int, user_id: int, role_id: int, run_at: int) -> None:
         """Keep at most one pending unmute for a member/Muted-role pair.
 

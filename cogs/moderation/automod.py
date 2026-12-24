@@ -53,11 +53,13 @@ TIMED_ACTIONS = {"mute_role", "timeout", "tempban"}
 # 3 warnings -> formal warn, 5 -> mute, 8 -> ban) and shouldn't erase the
 # progress that's building toward the harsher tiers above it.
 RESOLVING_ACTIONS = {"mute_role", "timeout", "kick", "ban", "tempban"}
+# Actions after which the bot can no longer send the member a DM.
+REMOVING_ACTIONS = {"kick", "ban", "tempban"}
 # Discord's own hard cap on a single timeout.
 MAX_TIMEOUT_SECONDS = 28 * 86400
 
 
-from core.utils import fit_lines, manager_or_permission
+from core.utils import can_moderate, fit_lines, manager_or_permission
 
 class AutoMod(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -207,7 +209,9 @@ class AutoMod(commands.Cog):
         words.append(word)
         self.bot.db.set_automod_words(interaction.guild.id, words)
         await interaction.response.send_message(
-            f"Added `{word}` to the banned-word filter. Automod must be enabled for it to take effect."
+            f"Added `{word}` to the banned-word filter."
+            + ("" if cfg["enabled"] else " AutoMod is off right now; turn it on with `/automod toggle`."),
+            ephemeral=True,
         )
 
     @automodword.command(name="remove", description="Remove a word/phrase from the banned-word filter")
@@ -223,7 +227,7 @@ class AutoMod(commands.Cog):
             await interaction.response.send_message(f"`{word}` isn't currently banned.", ephemeral=True)
             return
         self.bot.db.set_automod_words(interaction.guild.id, matches)
-        await interaction.response.send_message(f"Removed `{word.strip()}` from the banned-word filter.")
+        await interaction.response.send_message(f"Removed `{word.strip()}` from the banned-word filter.", ephemeral=True)
 
     @automodword.command(name="list", description="List the server's banned words")
     @manager_or_permission("manage_guild")
@@ -333,17 +337,24 @@ class AutoMod(commands.Cog):
             await interaction.response.send_message(f"No pending review entry #{review_id}.", ephemeral=True)
             return
         member = interaction.guild.get_member(review["user_id"])
+        # The ladder can go as far as a ban, so the same rank rule as every
+        # other moderation command (and the dashboard's version of this).
+        if member is not None and not can_moderate(interaction.user, member):
+            await interaction.response.send_message(
+                "You can't moderate someone with an equal or higher role than you.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
         applied = self.bot.db.resolve_automod_review(interaction.guild.id, review_id, interaction.user.id, "confirmed")
         if not applied:
-            await interaction.response.send_message("That entry was just resolved by someone else.", ephemeral=True)
+            await interaction.followup.send("That entry was just resolved by someone else.", ephemeral=True)
             return
         if member is None:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"Confirmed #{review_id}, but that member isn't in the server anymore - no action applied.", ephemeral=True
             )
             return
         await self._finalize_queued_violation(interaction.guild, member, review["rule_label"])
-        await interaction.response.send_message(f"Confirmed #{review_id} - escalation ladder applied if they hit a tier.", ephemeral=True)
+        await interaction.followup.send(f"Confirmed #{review_id} - escalation ladder applied if they hit a tier.", ephemeral=True)
 
     @automod.command(name="queuedismiss", description="Dismiss a queued match with no further action")
     @app_commands.describe(review_id="The queue entry's number, from /automod queue")
@@ -372,6 +383,17 @@ class AutoMod(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
+        await self._scan(message)
+
+    @commands.Cog.listener()
+    async def on_message_edit(self, before: discord.Message, after: discord.Message):
+        """Posting something harmless and editing the banned word or invite in
+        afterwards must not get past the filter. A link preview loading also
+        arrives as an edit, so only changed text counts."""
+        if before.content != after.content:
+            await self._scan(after, edited=True)
+
+    async def _scan(self, message: discord.Message, edited: bool = False) -> None:
         if message.author.bot or message.guild is None:
             return
 
@@ -399,23 +421,28 @@ class AutoMod(commands.Cog):
 
         blocked_invites = await self._blocked_invite_codes(message, cfg) if cfg["block_invites"] else []
         invite_mode = cfg["invite_mode"]
+        if edited:
+            # An edit isn't another message, so it can't be spam or a repeat.
+            cfg = {**cfg, "spam_count": 0, "duplicate_count": 0}
         if blocked_invites and invite_mode == "log":
             # Log-only: leave the message up and still run the other rules.
             await self._log_violation(message, "posting a Discord invite link (log only)", queued=False, title="Invite spotted")
             blocked_invites = []
         elif blocked_invites and invite_mode == "delete":
             # Delete-only: message goes, no strike on the escalation ladder.
-            tracker.record(now, message.content)
+            if not edited:
+                tracker.record(now, message.content)
             try:
                 await message.delete()
-            except (discord.Forbidden, discord.NotFound):
+            except discord.HTTPException:
                 pass
             await self._log_violation(message, "posting a Discord invite link (no strike)", queued=False)
             return
 
         violation = self._check_message(message, cfg, tracker, now, invite_hit=bool(blocked_invites))
 
-        tracker.record(now, message.content)
+        if not edited:
+            tracker.record(now, message.content)
 
         if violation is None:
             return
@@ -537,7 +564,7 @@ class AutoMod(commands.Cog):
     async def _handle_violation(self, message: discord.Message, reason: str, cfg: dict, queue_for_review: bool = False, detail: str | None = None):
         try:
             await message.delete()
-        except (discord.Forbidden, discord.NotFound):
+        except discord.HTTPException:
             pass
 
         if queue_for_review:
@@ -586,7 +613,7 @@ class AutoMod(commands.Cog):
                     f"Your message in **{message.guild.name}** was removed for {reason}. "
                     f"You now have {recent} automod warning(s)."
                 )
-        except discord.Forbidden:
+        except discord.HTTPException:
             pass  # DMs closed - message deletion already happened, nothing more to do
 
     async def _apply_escalation_tier(self, message: discord.Message, tier: dict, violation_reason: str):
@@ -624,8 +651,13 @@ class AutoMod(commands.Cog):
     async def _apply_tier_action(self, guild: discord.Guild, member: discord.Member, tier: dict, violation_reason: str, source: str) -> str | None:
         action = tier["action"]
         duration = tier["duration_seconds"]
-        reason = f"{source}: {tier['threshold']} warnings (latest: {violation_reason})"
+        # Discord refuses audit-log reasons over 512 characters.
+        reason = f"{source}: {tier['threshold']} warnings (latest: {violation_reason})"[:500]
+        outcome = ACTION_LABELS.get(action, action) + (f" for {format_duration(duration)}" if duration else "")
 
+        # The bot can't message someone who shares no server with it, so a
+        # kick or ban is announced to them first (and taken back if it fails).
+        notice = await self._notify_tier(guild, member, tier, outcome) if action in REMOVING_ACTIONS else None
         try:
             if action == "warn":
                 # A tier action must never create another warning event; doing
@@ -648,6 +680,7 @@ class AutoMod(commands.Cog):
                 await member.kick(reason=reason)
             elif action == "ban":
                 await guild.ban(member, reason=reason, delete_message_seconds=0)
+                self.bot.db.cancel_user_events(guild.id, "unban", member.id)
             elif action == "tempban":
                 await guild.ban(member, reason=reason, delete_message_seconds=0)
                 scheduler.schedule_unban(self.bot.db, guild.id, member.id, int(time.time()) + duration)
@@ -656,6 +689,7 @@ class AutoMod(commands.Cog):
                 await self._log_tier_failure(guild, member, tier, f"Unknown escalation action: {action}")
                 return f"Unknown escalation action: {action}"
         except discord.Forbidden:
+            await self._retract(notice)
             error = f"couldn't {action} the member - missing permission or role hierarchy"
             logger.warning(
                 "couldn't %s %s in guild %s - missing permission or role hierarchy",
@@ -664,6 +698,7 @@ class AutoMod(commands.Cog):
             await self._log_tier_failure(guild, member, tier, error)
             return error
         except discord.HTTPException as exc:
+            await self._retract(notice)
             error = f"Discord rejected the {action}: {exc}"
             await self._log_tier_failure(guild, member, tier, error)
             return error
@@ -684,15 +719,27 @@ class AutoMod(commands.Cog):
             reason, f"duration_seconds={duration}" if duration else None,
         )
 
-        outcome = ACTION_LABELS[action] + (f" for {format_duration(duration)}" if duration else "")
-        try:
-            await member.send(
-                f"You've been {outcome} in **{guild.name}** after reaching {tier['threshold']} warnings."
-            )
-        except discord.Forbidden:
-            pass
+        if action not in REMOVING_ACTIONS:
+            await self._notify_tier(guild, member, tier, outcome)
 
         await self._log_action(guild, tier, member, violation_reason, source)
+
+    @staticmethod
+    async def _notify_tier(guild: discord.Guild, member: discord.Member, tier: dict, outcome: str):
+        try:
+            return await member.send(
+                f"You've been {outcome} in **{guild.name}** after reaching {tier['threshold']} warnings."
+            )
+        except discord.HTTPException:
+            return None  # DMs closed
+
+    @staticmethod
+    async def _retract(notice) -> None:
+        if notice is not None:
+            try:
+                await notice.delete()
+            except discord.HTTPException:
+                pass
 
     async def _log_tier_failure(self, guild: discord.Guild, member: discord.Member, tier: dict, error: str) -> None:
         logging_cog = self.bot.get_cog("Logging")

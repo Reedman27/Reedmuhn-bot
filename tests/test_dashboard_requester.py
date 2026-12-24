@@ -110,6 +110,7 @@ def make_cog(guild):
     history, logs = [], []
     cog.bot = SimpleNamespace(
         db=SimpleNamespace(
+            cancel_user_events=lambda *a: 0,
             list_bot_manager_roles=lambda gid: [ROLES["manager"].id],
             record_member_history=lambda *a, **kw: history.append(a) or 7,
         ),
@@ -191,6 +192,7 @@ def test_moderation_queue_confirm_by_someone_ranked_below_the_member_is_refused(
     cog.bot = SimpleNamespace(
         get_guild=lambda gid: guild,
         db=SimpleNamespace(
+            cancel_user_events=lambda *a: 0,
             get_automod_review=lambda gid, rid: {"status": "pending", "user_id": ADMIN, "rule_label": "spam"},
             resolve_automod_review=lambda *a: resolved.append(a) or True,
             list_bot_manager_roles=lambda gid: [],

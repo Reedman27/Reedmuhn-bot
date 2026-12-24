@@ -2,7 +2,7 @@
 {% block title %}RSS Feeds - {{ guild_name }}{% endblock %}
 {% block content %}
 <h1>RSS / Atom Feeds</h1>
-<p class="hint">Managed with /extras commands in Discord.</p>
+<p class="hint">Posts new items from a feed. Add and remove feeds here.</p>
 
 {% if request.query_params.get('saved') %}<p class="success">Saved.</p>{% endif %}
 {% if request.query_params.get('error') == 'feedurl' %}<p class="error">Feed URL must start with http:// or https://.</p>

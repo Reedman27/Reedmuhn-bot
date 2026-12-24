@@ -16,6 +16,7 @@ never be handed server-wide powers. Anyone can read the current setup with
 Guard rails so it cannot spiral: one live channel per person, a per-server cap,
 a short per-person cooldown, and invites that expire.
 """
+import asyncio
 import logging
 import time
 
@@ -30,6 +31,7 @@ logger = logging.getLogger("tempvoice")
 CREATE_COOLDOWN_SECONDS = 5
 INVITE_MAX_AGE_SECONDS = 3600
 INVITE_MAX_USES = 10
+RENAME_TIMEOUT_SECONDS = 8
 
 
 def owner_perm_names(owner_perms: int) -> list[str]:
@@ -221,14 +223,21 @@ class TempVoice(commands.Cog):
         if not self._may_manage(interaction.user, channel, "manage_channels"):
             await interaction.response.send_message("You can't rename this channel.", ephemeral=True)
             return
+        name = name.strip()
+        if not name:
+            await interaction.response.send_message("The name can't be only spaces.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
         try:
-            await channel.edit(name=name.strip()[:100], reason=f"Renamed by {interaction.user}")
-        except discord.HTTPException:
-            await interaction.response.send_message(
-                "Discord refused the rename (it allows only a couple per 10 minutes). Try again shortly.", ephemeral=True
+            # Past Discord's limit, the library waits it out (up to 10 minutes)
+            # instead of failing, so stop waiting and say so.
+            await asyncio.wait_for(channel.edit(name=name, reason=f"Renamed by {interaction.user}"), RENAME_TIMEOUT_SECONDS)
+        except (discord.HTTPException, asyncio.TimeoutError):
+            await interaction.followup.send(
+                "Discord refused the rename (it allows only two per 10 minutes). Try again in a few minutes.", ephemeral=True
             )
             return
-        await interaction.response.send_message(f"Renamed to **{channel.name}**.", ephemeral=True)
+        await interaction.followup.send(f"Renamed to **{name}**.", ephemeral=True)
 
     @voicehub.command(name="invite", description="Make a temporary invite link to your voice channel")
     async def vcinvite(self, interaction: discord.Interaction):

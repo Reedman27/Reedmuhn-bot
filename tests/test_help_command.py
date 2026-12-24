@@ -45,7 +45,7 @@ def test_help_hides_admin_groups_from_members():
     async def send_message(content=None, **kwargs):
         sent.append({"content": content, **kwargs})
 
-    interaction = SimpleNamespace(permissions=discord.Permissions(send_messages=True),
+    interaction = SimpleNamespace(guild_id=1, permissions=discord.Permissions(send_messages=True),
                                   response=SimpleNamespace(send_message=send_message))
     asyncio.run(Help.help.callback(cog, interaction, None))
     text = str(sent[0]["embed"].to_dict())

@@ -49,6 +49,7 @@ Compose prints e.g. `DISCORD_TOKEN_required_in_.env` and stops if one is empty.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DEV_GUILD_ID` | *(blank)* | A server ID. Slash commands sync **instantly** to that one server instead of globally (global sync can take up to an hour). Good while testing. Note: commands synced globally earlier still exist, so you may briefly see duplicates in that server. |
+| `DASHBOARD_URL` | *(from `DISCORD_REDIRECT_URI`)* | The dashboard address the bot shows in `/setup` and in its hello message when it joins a server. |
 | `BOOT_LOG_CHANNEL_ID` | *(blank)* | Channel ID where the bot posts a start-up report listing every feature module it loaded or failed to load. Use a private staff channel. |
 | `DISABLED_COGS` | *(blank)* | Comma-separated features to skip, by file or `folder.file`, e.g. `music,fun.polls`. |
 | `SOURCE_CODE_URL` | *(blank)* | Where `/source` and the dashboard's "Source code" link point. Blank = the upstream repo. **If you fork and modify Reedmuhn and run it for other people, set this to your own fork** - the AGPLv3 (section 13) requires you to offer those users your modified source. |

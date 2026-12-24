@@ -1,5 +1,50 @@
 # Changelog
 
+## Unreleased - full audit: moderation, setup and everyday bugs (2026-12-24)
+
+New
+- **`/setup`** shows missing permissions, settings that can't work, and what to
+  turn on next. The bot also says hello with a pointer to it when it joins a
+  server. Optional `DASHBOARD_URL` sets the address it shows.
+- **`/ticket setup`** turns tickets on from Discord and can create a private
+  category. The bot told people to run `/setuptickets`, which didn't exist.
+- Durations accept `1h30m`, `10 minutes` and `1 day and 2 hours`.
+
+Moderation
+- **A permanent ban, or a longer tempban, is no longer undone** when an
+  earlier tempban on the same person runs out.
+- **Leaving and rejoining no longer gets someone out of a timed role mute.**
+- **AutoMod checks edited messages**, not just new ones.
+- **Someone Anti-Nuke stripped of roles can't get them back** by rejoining or
+  when a mute ends. The log lists the roles so staff can restore them.
+- AutoMod's DM about a kick or ban is sent before the removal; it usually
+  couldn't be delivered after.
+- `/moderation kick`, `tempban` and `unmute` use the same checks and logging as
+  the rest. You can't unmute yourself or someone ranked above you.
+- `tempban`, warnings and cases work for people who have left the server.
+- A second temporary nickname no longer loses the original one.
+- Unmuting early cancels the timer, so it can't end a later mute.
+
+Tickets, modmail and other features
+- **Members whose ticket channel was deleted by hand can open tickets again.**
+- **Modmail stays private** even in a category everyone can see. Quick double
+  messages no longer open two threads, long messages are delivered whole, and
+  choosing between servers works.
+- **`/music lyrics` works for full songs**; it failed for nearly all of them.
+- `/extras giveaway-end` only ends giveaways from the same server. It accepted
+  any server's message ID. It takes a message link too. People who left can't
+  win, and a giveaway whose channel was deleted no longer retries forever.
+- Live counters wait at least 6 minutes between renames, so Discord's limit no
+  longer holds up every server's counters.
+- Polls show their number, which `/poll close` needs.
+- Custom commands ignore upper/lower case, and long lists no longer fail.
+- A reminder falls back to a DM when its channel is gone.
+- The welcome message is still sent when the picture can't be.
+- Birthdays aren't announced for people who left.
+- `/verification set` says which channels unverified members can still see.
+- Commands that pick a channel warn when the bot can't post there.
+- Commands that need a server no longer show up in DMs with the bot.
+
 ## Unreleased - security: check the Lavalink download (2026-12-21)
 
 - The Lavalink image build now verifies `Lavalink.jar` against a SHA-256 and

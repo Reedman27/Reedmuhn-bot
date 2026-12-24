@@ -2,7 +2,7 @@
 {% block title %}Twitch - {{ guild_name }}{% endblock %}
 {% block content %}
 <h1>Twitch Notifications</h1>
-<p class="hint">Managed with /extras commands in Discord.</p>
+<p class="hint">Posts when a streamer goes live. Add and remove streamers here.</p>
 {% if not twitch_configured %}<p class="hint">Set TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET on the bot container to enable Twitch polling - notifications added here will queue but won't fire until those are set.</p>{% endif %}
 
 {% if request.query_params.get('saved') %}<p class="success">Saved.</p>{% endif %}

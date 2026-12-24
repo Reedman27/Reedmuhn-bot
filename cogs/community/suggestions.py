@@ -47,7 +47,7 @@ class Suggestions(commands.Cog, name="Suggestions"):
 
     @suggestion.command(name="submit",description="Submit a suggestion for the server")
     @app_commands.describe(idea="What should the server add or change?")
-    async def suggest(self,interaction,idea:str):
+    async def suggest(self,interaction,idea:app_commands.Range[str,1,2000]):
         if interaction.guild is None:
             await interaction.response.send_message("This command only works in a server.", ephemeral=True)
             return
@@ -58,16 +58,21 @@ class Suggestions(commands.Cog, name="Suggestions"):
         channel=interaction.guild.get_channel(channel_id)
         if channel is None:
             await interaction.response.send_message("The suggestion channel no longer exists. Ask a moderator to reconfigure it.",ephemeral=True); return
-        if len(idea)>2000: idea=idea[:2000]
         await interaction.response.defer(ephemeral=True)
         embed=discord.Embed(title="💡 New Suggestion",description=idea,color=discord.Color.blurple(),timestamp=discord.utils.utcnow())
         embed.set_author(name=interaction.user.display_name,icon_url=interaction.user.display_avatar.url)
         embed.add_field(name="Status",value="Pending",inline=True)
         embed.add_field(name="Suggestion ID",value="pending",inline=True)
-        message=await channel.send(embed=embed,view=SuggestionView(),allowed_mentions=discord.AllowedMentions.none())
+        try:
+            message=await channel.send(embed=embed,view=SuggestionView(),allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            await interaction.followup.send(f"I couldn't post in {channel.mention}, so your suggestion wasn't sent. Ask a moderator to check my permissions there.",ephemeral=True); return
         sid=self.bot.db.create_suggestion(interaction.guild.id,message.id,interaction.user.id,idea)
         embed.set_field_at(1,name="Suggestion ID",value=f"#{sid}",inline=True)
-        await message.edit(embed=embed)
+        try:
+            await message.edit(embed=embed)
+        except discord.HTTPException:
+            pass  # cosmetic: the suggestion is already posted and saved
         await interaction.followup.send(f"Your suggestion **#{sid}** was submitted in {channel.mention}.",ephemeral=True)
 
     @suggestion.command(name="status",description="Show a suggestion")

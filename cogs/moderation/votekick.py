@@ -79,7 +79,7 @@ class VoteKick(commands.Cog, name="VoteKick"):
 
     @votekick_group.command(name="start", description="Start a community vote to kick a member")
     @app_commands.describe(user="Member the server may vote to kick", reason="Why you want the member kicked")
-    async def votekick(self, interaction: discord.Interaction, user: discord.Member, reason: str = "No reason given"):
+    async def votekick(self, interaction: discord.Interaction, user: discord.Member, reason: app_commands.Range[str, 1, 400] = "No reason given"):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
@@ -152,8 +152,10 @@ class VoteKick(commands.Cog, name="VoteKick"):
 
         cfg = self.bot.db.get_votekick_config(vote["guild_id"])
         if yes >= cfg["required_votes"]:
+            # Kicking takes several Discord calls; answer the click first.
+            await interaction.response.defer(ephemeral=True, thinking=True)
             await self._resolve_vote(vote, "passed")
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"Vote recorded. The vote passed with {yes} yes vote(s).", ephemeral=True
             )
             return

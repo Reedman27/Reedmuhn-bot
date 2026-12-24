@@ -33,6 +33,9 @@ services:
       # Documented in .env.example but previously never passed through, so
       # setting them in .env had no effect inside the container.
       - BOOT_LOG_CHANNEL_ID=${BOOT_LOG_CHANNEL_ID:-}
+      # Only used to show the dashboard's address in /setup.
+      - DASHBOARD_URL=${DASHBOARD_URL:-}
+      - DISCORD_REDIRECT_URI=${DISCORD_REDIRECT_URI:-}
       - DISABLED_COGS=${DISABLED_COGS:-}
       - AI_ALLOW_PRIVATE_URLS=${AI_ALLOW_PRIVATE_URLS:-0}
     volumes:

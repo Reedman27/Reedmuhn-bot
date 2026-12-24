@@ -195,6 +195,7 @@ async def test_counter_loop_skips_renames_that_would_not_change_anything():
         return None
 
     fake = SimpleNamespace(
+        _counter_renamed={},
         bot=SimpleNamespace(wait_until_ready=ready, get_guild=lambda gid: guild),
         db=SimpleNamespace(conn=SimpleNamespace(execute=lambda *a: SimpleNamespace(
             fetchall=lambda: [(9, 1, "members"), (9, 2, "bots")]))),
@@ -202,6 +203,10 @@ async def test_counter_loop_skips_renames_that_would_not_change_anything():
     await Extras.counter_loop.coro(fake)
     unchanged.edit.assert_not_awaited()
     changed.edit.assert_awaited_once_with(name="Bots: 2")
+    # Renaming again right away would run into Discord's rename limit.
+    guild.members.append(SimpleNamespace(bot=True))
+    await Extras.counter_loop.coro(fake)
+    changed.edit.assert_awaited_once()
 
 
 @pytest.mark.asyncio

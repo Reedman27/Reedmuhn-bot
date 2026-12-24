@@ -54,8 +54,16 @@ class Welcome(commands.Cog):
                 if cfg["welcome_card_enabled"]:
                     file = await self._build_welcome_card_file(member)
 
+                mentions = discord.AllowedMentions(users=[member])
                 try:
-                    await channel.send(text, file=file, allowed_mentions=discord.AllowedMentions(users=[member]))
+                    try:
+                        await channel.send(text, file=file, allowed_mentions=mentions)
+                    except discord.HTTPException:
+                        if file is None:
+                            raise
+                        # Usually a missing Attach Files permission: better a
+                        # welcome without the picture than none.
+                        await channel.send(text, allowed_mentions=mentions)
                 except discord.HTTPException as exc:
                     logger.warning(
                         "welcome: couldn't post for %s in guild %s channel %s: %s",

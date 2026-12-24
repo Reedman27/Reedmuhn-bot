@@ -47,22 +47,23 @@ class Help(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    def _top_level(self, permissions: discord.Permissions | None) -> list:
+    def _top_level(self, permissions: discord.Permissions | None, in_server: bool = True) -> list:
         commands_ = [c for c in self.bot.tree.get_commands(type=discord.AppCommandType.chat_input)
-                     if _visible(c, permissions)]
+                     if _visible(c, permissions) and (in_server or not getattr(c, "guild_only", False))]
         return sorted(commands_, key=lambda c: c.name)
 
     async def topic_autocomplete(self, interaction: discord.Interaction, current: str):
         current = current.lower()
         return [app_commands.Choice(name=f"/{c.name}", value=c.name)
-                for c in self._top_level(interaction.permissions) if current in c.name][:25]
+                for c in self._top_level(interaction.permissions, interaction.guild_id is not None) if current in c.name][:25]
 
     @app_commands.command(name="help", description="See what the bot can do, or the commands in one group")
     @app_commands.describe(topic="A command group to look inside, e.g. music or moderation")
     @app_commands.autocomplete(topic=topic_autocomplete)
     async def help(self, interaction: discord.Interaction, topic: str | None = None):
         permissions = interaction.permissions
-        visible = self._top_level(permissions)
+        in_server = interaction.guild_id is not None
+        visible = self._top_level(permissions, in_server)
         if topic:
             command = next((c for c in visible if c.name == topic.strip().lstrip("/").lower()), None)
             if command is None:
@@ -89,7 +90,11 @@ class Help(commands.Cog):
         for title, lines in (("Command groups", groups), ("Commands", single)):
             for i, chunk in enumerate(_chunks(lines)):
                 embed.add_field(name=title if i == 0 else "​", value=chunk, inline=False)
-        embed.set_footer(text="Only commands you can use here are listed.")
+        if in_server and permissions is not None and (permissions.manage_guild or permissions.administrator):
+            embed.add_field(name="New here?", value="Run `/setup` to see what to turn on first and what needs fixing.",
+                            inline=False)
+        embed.set_footer(text="Only commands you can use here are listed." if in_server
+                         else "Most of my commands only work inside a server.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 

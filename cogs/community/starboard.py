@@ -5,7 +5,7 @@ import logging
 import discord
 from discord.ext import commands
 from discord import app_commands
-from core.utils import manager_or_permission
+from core.utils import manager_or_permission, missing_channel_permissions
 
 STAR = "⭐"
 
@@ -34,7 +34,9 @@ class Starboard(commands.Cog, name="Starboard"):
     @manager_or_permission("manage_guild")
     async def setstarboard(self, interaction: discord.Interaction, channel: discord.TextChannel, threshold: app_commands.Range[int,1,50]=5):
         self.bot.db.set_starboard_config(interaction.guild.id, channel.id, threshold, True)
-        await interaction.response.send_message(f"⭐ Starboard enabled in {channel.mention} at **{threshold}** stars.")
+        problem = missing_channel_permissions(channel, interaction.guild.me, "send_messages", "embed_links", "read_message_history")
+        await interaction.response.send_message(
+            f"⭐ Starboard enabled in {channel.mention} at **{threshold}** stars." + (f"\n⚠️ {problem}" if problem else ""))
 
     @starboard.command(name="off", description="Disable the starboard")
     @manager_or_permission("manage_guild")

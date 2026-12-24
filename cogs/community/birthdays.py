@@ -27,7 +27,7 @@ MONTH_CHOICES = [
 ]
 
 
-from core.utils import manager_or_permission
+from core.utils import manager_or_permission, missing_channel_permissions
 
 SELF_REGISTER_OFF = "Members can't add their own birthday in this server. Ask a moderator."
 MONTH_LOOKUP = {name.lower(): number for number, name in enumerate(calendar.month_name) if name}
@@ -160,7 +160,8 @@ class Birthdays(commands.Cog):
             return
 
         month, day = bday
-        await interaction.response.send_message(f"{target.mention}'s birthday is {calendar.month_name[month]} {day}.")
+        await interaction.response.send_message(f"{target.mention}'s birthday is {calendar.month_name[month]} {day}.",
+                                                allowed_mentions=discord.AllowedMentions.none())
 
     @birthday.command(name="upcoming", description="List the next few upcoming birthdays in this server")
     async def upcoming_birthdays(self, interaction: discord.Interaction):
@@ -204,7 +205,9 @@ class Birthdays(commands.Cog):
             return
 
         self.bot.db.set_birthday_channel(interaction.guild.id, channel.id)
-        await interaction.response.send_message(f"Birthday announcements will now post in {channel.mention}.")
+        problem = missing_channel_permissions(channel, interaction.guild.me, "send_messages")
+        await interaction.response.send_message(
+            f"Birthday announcements will now post in {channel.mention}." + (f"\n⚠️ {problem}" if problem else ""))
 
     @birthday.command(name="panel", description="Post a message with buttons members can use to add their birthday")
     @app_commands.describe(channel="Where to post it (defaults to this channel)")
@@ -222,19 +225,25 @@ class Birthdays(commands.Cog):
         if not isinstance(target, discord.TextChannel):
             await interaction.response.send_message("Pick a text channel to post in.", ephemeral=True)
             return
+        announce_id = self.bot.db.get_guild_config(interaction.guild.id)["birthday_channel_id"]
+        where = f" in <#{announce_id}>" if announce_id else ""
         embed = discord.Embed(
             title="🎂 Birthdays",
             description="Add your birthday (just the month and day, no year) and the bot will "
-                        "wish you a happy birthday here on the day. You can remove it any time.",
+                        f"wish you a happy birthday{where} on the day. You can remove it any time.",
             color=discord.Color.pink(),
         )
         try:
             await target.send(embed=embed, view=BirthdayPanel(self))
-        except discord.Forbidden:
+        except discord.HTTPException:
             await interaction.response.send_message(
-                f"I can't post in {target.mention} (missing permission).", ephemeral=True)
+                missing_channel_permissions(target, interaction.guild.me, "send_messages", "embed_links")
+                or f"Discord wouldn't let me post in {target.mention}.", ephemeral=True)
             return
-        await interaction.response.send_message(f"Posted the birthday sign-up in {target.mention}.", ephemeral=True)
+        note = "" if announce_id else (
+            "\n⚠️ Nothing will be announced yet: pick where with `/birthday channel`.")
+        await interaction.response.send_message(
+            f"Posted the birthday sign-up in {target.mention}.{note}", ephemeral=True)
 
     @tasks.loop(minutes=CHECK_INTERVAL_MINUTES)
     async def check_birthdays(self):
@@ -270,7 +279,10 @@ class Birthdays(commands.Cog):
                 except discord.HTTPException:
                     continue
 
+            guild = self.bot.get_guild(guild_id)
             for user_id in due:
+                if guild is not None and guild.get_member(user_id) is None:
+                    continue  # they left the server
                 try:
                     await channel.send(f"🎉 Happy birthday, <@{user_id}>! 🎂")
                 except discord.HTTPException as exc:

@@ -350,6 +350,9 @@ class DashboardModeration(commands.Cog):
         except discord.HTTPException as exc:
             _raise_if_transient(exc)
             return f"Discord rejected the ban: {exc}"
+        # Someone on a temporary ban who is now banned for good must not be
+        # let back in when the old timer runs out.
+        self.bot.db.cancel_user_events(guild.id, "unban", user_id)
         self._history(guild.id, user_id, "ban", reason)
         await self._log(guild, "ban", user_id, reason)
         return None
@@ -440,15 +443,20 @@ class DashboardModeration(commands.Cog):
     async def _unmute_role(self, guild: discord.Guild, member: discord.Member, reason: str) -> str | None:
         cfg = self.bot.db.get_guild_config(guild.id)
         role = guild.get_role(cfg["muted_role_id"]) if cfg["muted_role_id"] else None
-        if role is None or role not in member.roles:
+        has_role = role is not None and role in member.roles
+        if not has_role and not self.bot.db.has_pending_unmute(guild.id, member.id):
             return "That member doesn't have the Muted role."
         try:
-            await member.remove_roles(role, reason=reason)
+            if has_role:
+                await member.remove_roles(role, reason=reason)
         except discord.Forbidden:
             return "The bot can't remove that member's Muted role - check its role is above theirs."
         except discord.HTTPException as exc:
             _raise_if_transient(exc)
             return f"Discord rejected the request: {exc}"
+        # Drop the timer too: it would lift a later mute early, and mark them
+        # as still muted if they left and rejoined.
+        self.bot.db.cancel_user_events(guild.id, "unmute_role", member.id)
         await restore_stripped_roles(self.bot.db, guild, member, reason=reason)
         self._history(guild.id, member.id, "unmute", reason)
         await self._log(guild, "unmuted", member.id, reason)

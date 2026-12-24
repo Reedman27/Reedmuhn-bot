@@ -27,7 +27,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.utils import can_moderate, manager_or_permission, removable_roles_for_strip
+from core.utils import can_moderate, fit_lines, manager_or_permission, removable_roles_for_strip
 
 logger = logging.getLogger("antinuke")
 
@@ -165,9 +165,11 @@ class AntiNuke(commands.Cog):
 
         reason = f"Anti-nuke: {ACTION_LABELS.get(action_key, action_key)} threshold exceeded"
         applied = punishment
+        stripped = []
         try:
             if punishment == "BAN":
                 await member.ban(reason=reason, delete_message_seconds=0)
+                self.bot.db.cancel_user_events(guild.id, "unban", member.id)
             elif punishment == "KICK":
                 await member.kick(reason=reason)
             elif punishment == "TIMEOUT":
@@ -176,14 +178,18 @@ class AntiNuke(commands.Cog):
             elif punishment == "STRIP_ROLES":
                 stripped = removable_roles_for_strip(guild, member)
                 if stripped:
-                    self.bot.db.save_stripped_roles(guild.id, member.id, [r.id for r in stripped])
                     await member.remove_roles(*stripped, reason=reason)
+                # Never put these in the mute's role stash (and drop what's
+                # there): that stash is handed back on a rejoin or when a mute
+                # ends, which gave a caught attacker their admin roles again.
+                self.bot.db.clear_stripped_roles(guild.id, member.id)
         except (discord.Forbidden, discord.HTTPException):
             logger.exception("antinuke: failed to apply %s to %s in guild %s", punishment, member.id, guild.id)
             applied = f"{punishment} (failed - check bot permissions/role position)"
+            stripped = []
 
         self.bot.db.record_antinuke_incident(guild.id, member.id, action_key, applied, self.threshold_for(action_key, cfg))
-        await self._log(guild, member, action_key, applied, cfg)
+        await self._log(guild, member, action_key, applied, cfg, stripped)
 
     async def _attempt_recovery(self, guild: discord.Guild, entry: discord.AuditLogEntry, action_key: str) -> str:
         """Best-effort recreation of what the burst just destroyed, using
@@ -265,18 +271,22 @@ class AntiNuke(commands.Cog):
         except (discord.Forbidden, discord.HTTPException):
             logger.warning("antinuke: couldn't post recovery result in guild %s", guild.id)
 
-    async def _log(self, guild: discord.Guild, member: discord.Member, action_key: str, applied: str, cfg: dict) -> None:
+    async def _log(self, guild: discord.Guild, member: discord.Member, action_key: str, applied: str, cfg: dict,
+                   stripped: list | None = None) -> None:
         embed = discord.Embed(
             title="Anti-Nuke Triggered",
             description=(
                 f"**{ACTION_LABELS.get(action_key, action_key)}** threshold exceeded "
-                f"({cfg['threshold']} hits / {cfg['window_seconds']}s)"
+                f"({self.threshold_for(action_key, cfg)} hits / {cfg['window_seconds']}s)"
             ),
             color=discord.Color.dark_red(),
             timestamp=discord.utils.utcnow(),
         )
         embed.add_field(name="Actor", value=f"{member.mention} ({member.id})", inline=True)
         embed.add_field(name="Punishment Applied", value=applied, inline=True)
+        if stripped:
+            embed.add_field(name="Roles removed (give them back by hand if this was a mistake)",
+                            value=fit_lines([r.mention for r in stripped], 1024, ", "), inline=False)
         embed.add_field(name="Auto-Recovery (basic)", value="On" if cfg["auto_recovery"] else "Off", inline=True)
 
         channel = None

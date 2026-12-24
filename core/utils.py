@@ -377,21 +377,45 @@ def fit_lines(lines: list[str], limit: int = 1900, sep: str = "\n") -> str:
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 
 
+# At most 9 digits, so a silly number can't overflow a database integer.
+_DURATION_PART = (
+    r"(\d{1,9})\s*(seconds|second|secs|sec|s|minutes|minute|mins|min|m|hours|hour|hrs|hr|h"
+    r"|days|day|d|weeks|week|wks|wk|w)"
+)
+_DURATION_RE = re.compile(rf"{_DURATION_PART}(?:(?:\s*,\s*|\s+and\s+|\s*){_DURATION_PART})*")
+
+
 def parse_duration(text: str) -> int:
-    """Parses strings like '10m', '2h', '3d' into a number of seconds.
-    Raises ValueError if the string doesn't match that shape."""
-    match = re.fullmatch(r"(\d+)([smhdw])", text.strip().lower())
-    if not match:
+    """Seconds in '10m', '1h30m', '2 days' or '1 hour and 5 minutes'.
+    Raises ValueError for anything else, including a number with no unit."""
+    text = text.strip().lower()
+    if not _DURATION_RE.fullmatch(text):
         raise ValueError(f"invalid duration: {text!r}")
-    amount, unit = match.groups()
-    return int(amount) * _UNITS[unit]
+    return sum(int(amount) * _UNITS[unit[0]] for amount, unit in re.findall(_DURATION_PART, text))
 
 
 def format_duration(seconds: int) -> str:
-    for unit, size in (("w", 604800), ("d", 86400), ("h", 3600), ("m", 60)):
-        if seconds >= size and seconds % size == 0:
-            return f"{seconds // size}{unit}"
-    return f"{seconds}s"
+    """90061 -> '1d 1h 1m 1s'."""
+    parts = []
+    for unit, size in (("w", 604800), ("d", 86400), ("h", 3600), ("m", 60), ("s", 1)):
+        amount, seconds = divmod(seconds, size)
+        if amount:
+            parts.append(f"{amount}{unit}")
+    return " ".join(parts) or "0s"
+
+
+def missing_channel_permissions(channel, me, *permissions: str) -> str | None:
+    """A sentence naming what the bot lacks in ``channel``, or None if it's
+    fine. Setup commands use it so a channel the bot can't post in is
+    reported when it's picked, not discovered weeks later."""
+    if me is None or channel is None:
+        return None
+    granted = channel.permissions_for(me)
+    missing = [p for p in ("view_channel", *permissions) if not getattr(granted, p, False)]
+    if not missing:
+        return None
+    names = ", ".join(f"**{p.replace('_', ' ').title()}**" for p in missing)
+    return f"I'm missing {names} in {channel.mention}. Edit that channel's permissions and allow it for my role."
 
 
 # Placeholders supported in the welcome message template, along with the

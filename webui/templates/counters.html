@@ -2,7 +2,7 @@
 {% block title %}Counters - {{ guild_name }}{% endblock %}
 {% block content %}
 <h1>Live Counters</h1>
-<p class="hint">Renames a voice channel to show a live count. Discord rate-limits channel renames, so counters update about once a minute. Managed with /extras commands in Discord.</p>
+<p class="hint">Renames a voice channel to show a live count. Discord rate-limits channel renames, so each counter updates every few minutes. Add and remove counters here.</p>
 
 {% if request.query_params.get('saved') %}<p class="success">Saved.</p>{% endif %}
 {% if request.query_params.get('error') == 'counterkind' %}<p class="error">Choose a valid counter type.</p>

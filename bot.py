@@ -89,6 +89,8 @@ def configure_persistent_logging(db_path: str) -> str:
 
 # Discord's hard cap on top-level application commands (per bot, global
 # scope). See the command-count check in setup_hook() below.
+# Top-level commands that also work in a DM with the bot.
+DM_COMMANDS = frozenset({"fun", "help", "ping", "remindme", "source"})
 DISCORD_COMMAND_LIMIT = 100
 DISCORD_COMMAND_WARN_THRESHOLD = 90
 
@@ -144,6 +146,7 @@ FEATURES = FeatureStore([
     Feature("modmail", "cogs.moderation.modmail", "DM-based modmail threads with staff.", "moderation"),
     Feature("ping", "cogs.utility.ping", "Basic latency check command.", "utility"),
     Feature("help", "cogs.utility.help", "/help: lists the commands you can use, grouped, built from the live command tree.", "utility"),
+    Feature("setup", "cogs.utility.setup", "/setup: checks permissions and settings, and says hello in new servers.", "utility"),
     Feature("source", "cogs.utility.source", "/source: link to the source code and license (AGPLv3 section 13).", "utility"),
     Feature("extras", "cogs.fun.extras", "XP/leveling, economy, giveaways, live counters, Twitch/RSS notifications.", "fun"),
 ])
@@ -321,6 +324,12 @@ class MyBot(commands.Bot):
         except (ValueError, discord.HTTPException, AttributeError):
             logger.warning("Could not post the boot report to BOOT_LOG_CHANNEL_ID=%r (bad ID, or no access)", raw)
 
+    def _hide_server_commands_in_dms(self) -> None:
+        """Discord offers every command in DMs unless told not to, and most
+        of these need a server, so there they only failed."""
+        for command in self.tree.get_commands(type=discord.AppCommandType.chat_input):
+            command.guild_only = command.name not in DM_COMMANDS
+
     async def setup_hook(self):
         await self.redis.connect()
         self.db.record_bot_event("bot.startup", None, None, None, "process starting")
@@ -328,6 +337,7 @@ class MyBot(commands.Bot):
         if interrupted:
             logger.warning("marked %s dashboard request(s) interrupted by the last shutdown as failed", interrupted)
         self.boot_report = await self._load_all_cogs()
+        self._hide_server_commands_in_dms()
 
         # Always start the wake listener. The listener itself reconnects when
         # Redis is unavailable, so a temporary Redis outage during bot startup

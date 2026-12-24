@@ -515,6 +515,11 @@ class LoggingCog(commands.Cog, name="Logging"):
         channel = guild.get_channel(channel_id)
         if channel is None:
             return  # channel was deleted - admin needs to reconfigure, nothing to do here
+        # One over-long field (a pasted wall of text as a reason) makes Discord
+        # refuse the whole embed, and the event would go unlogged.
+        for index, field in enumerate(embed.fields):
+            if len(field.value or "") > 1024:
+                embed.set_field_at(index, name=field.name, value=_truncate(field.value), inline=field.inline)
         try:
             if file is not None:
                 await channel.send(embed=embed, file=file)

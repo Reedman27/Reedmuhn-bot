@@ -20,7 +20,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.utils import manager_or_permission
+from core.utils import manager_or_permission, missing_channel_permissions
 
 # Plain whole numbers only (no maths, no text). Capped at 18 digits.
 _NUMBER_ONLY = re.compile(r"[0-9]{1,18}", re.ASCII)
@@ -45,8 +45,11 @@ class Counting(commands.Cog):
         if not await self._need_guild(interaction):
             return
         self.bot.db.set_counting_channel(interaction.guild.id, channel.id)
+        problem = missing_channel_permissions(
+            channel, interaction.guild.me, "send_messages", "add_reactions", "read_message_history")
         await interaction.response.send_message(
             f"Counting channel set to {channel.mention}. Next number is **{self._next_number(interaction.guild.id)}**."
+            + (f"\n⚠️ {problem}" if problem else "")
         )
 
     def _next_number(self, guild_id: int) -> int:

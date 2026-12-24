@@ -49,6 +49,7 @@ TOPICS = [
         "start", "Getting started", "Basics",
         "What ReedMuhn is, where to begin, and how the dashboard and the bot fit together.",
         page="quickstart", page_label="Quickstart",
+        commands=("setup",),
         sections=[
             sec(
                 "Description",
@@ -61,6 +62,8 @@ TOPICS = [
             sec(
                 "First steps",
                 bullets=[
+                    "Run /setup in Discord: it lists missing permissions, settings that can't work, and what to turn "
+                    "on next.",
                     "Logging: let the dashboard auto-create the log channels.",
                     "AutoMod, Raid Detection and Anti-Nuke: pick thresholds. All three are off until you turn them on.",
                     "Welcome & Roles and Verification: greet and gate new members.",
@@ -70,8 +73,8 @@ TOPICS = [
             sec(
                 "Dashboard or slash command?",
                 [
-                    "Some actions only exist in the dashboard. Ban, unban, timeout and untimeout have no slash command; "
-                    "queue them from the Moderation page's member actions instead.",
+                    "Moderation works from both: use /moderation ban, kick, timeout and so on, or the Moderation "
+                    "page's member actions. A few settings (raid thresholds, for example) are only on the dashboard.",
                     "Slash commands are registered globally unless DEV_GUILD_ID is set, and a global sync can take up "
                     "to an hour to show up in Discord.",
                 ],
@@ -813,8 +816,9 @@ TOPICS = [
                 "Setup",
                 [
                     "The Tickets page picks the category tickets are created under and the support role that can "
-                    "see them, and whether closing a ticket deletes its channel. /ticket setpanel (or the page) "
-                    "posts the 'Open a Ticket' button.",
+                    "see them, and whether closing a ticket deletes its channel. In Discord, /ticket setup does the "
+                    "same and can create a private category for you. Then /ticket setpanel (or the page) posts the "
+                    "'Open a Ticket' button.",
                 ],
             ),
         ],

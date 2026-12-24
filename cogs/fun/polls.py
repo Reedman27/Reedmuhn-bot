@@ -21,6 +21,7 @@ MAX_OPTIONS = 5
 MIN_OPTIONS = 2
 OPTION_EMOJI = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
 BAR_LENGTH = 12
+PollOption = app_commands.Range[str, 1, 200]
 
 
 def _build_poll_lines(options, counts, voters, per_option):
@@ -45,7 +46,7 @@ def _build_poll_lines(options, counts, voters, per_option):
     return lines
 
 
-def render_results_embed(question: str, options: list[str], counts: list[int], closed: bool, voters: dict[int, list[int]] | None = None) -> discord.Embed:
+def render_results_embed(question: str, options: list[str], counts: list[int], closed: bool, voters: dict[int, list[int]] | None = None, poll_id: int | None = None) -> discord.Embed:
     total = sum(counts)
     # Discord caps embed descriptions at 4096 characters; shrink the voter
     # lists (never the results) until the embed fits.
@@ -58,7 +59,7 @@ def render_results_embed(question: str, options: list[str], counts: list[int], c
         description=description,
         color=discord.Color.light_gray() if closed else discord.Color.blurple(),
     )
-    embed.set_footer(text=f"{total} vote{'s' if total != 1 else ''}" + (" - poll closed" if closed else ""))
+    embed.set_footer(text=f"{total} vote{'s' if total != 1 else ''}" + (" - poll closed" if closed else "") + (f" · Poll #{poll_id}" if poll_id else ""))
     return embed
 
 
@@ -96,7 +97,7 @@ class PollView(discord.ui.View):
             return
         counts = self.bot.db.poll_results(self.poll_id, len(poll["options"]))
         voters = self.bot.db.poll_voters(self.poll_id, len(poll["options"]))
-        embed = render_results_embed(poll["question"], poll["options"], counts, closed=False, voters=voters)
+        embed = render_results_embed(poll["question"], poll["options"], counts, closed=False, voters=voters, poll_id=self.poll_id)
         await interaction.response.edit_message(embed=embed)
         try:
             await interaction.followup.send(f"Vote recorded for **{poll['options'][option_index]}**.", ephemeral=True)
@@ -132,8 +133,9 @@ class Polls(commands.Cog, name="Polls"):
         duration_minutes="Auto-close after this many minutes (0 = stays open until manually closed)",
     )
     async def poll(
-        self, interaction: discord.Interaction, question: str, option1: str, option2: str,
-        option3: str = "", option4: str = "", option5: str = "", duration_minutes: int = 0,
+        self, interaction: discord.Interaction, question: app_commands.Range[str, 1, 250],
+        option1: PollOption, option2: PollOption, option3: PollOption = "", option4: PollOption = "",
+        option5: PollOption = "", duration_minutes: app_commands.Range[int, 0, 525600] = 0,
     ):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
@@ -142,15 +144,12 @@ class Polls(commands.Cog, name="Polls"):
         if len(options) < MIN_OPTIONS:
             await interaction.response.send_message("Give at least 2 options.", ephemeral=True)
             return
-        if duration_minutes < 0:
-            await interaction.response.send_message("Duration can't be negative.", ephemeral=True)
-            return
 
         ends_at = int(time.time()) + duration_minutes * 60 if duration_minutes > 0 else None
         poll_id = self.bot.db.create_poll(interaction.guild.id, interaction.channel_id, question, options, interaction.user.id, ends_at)
 
         counts = [0] * len(options)
-        embed = render_results_embed(question, options, counts, closed=False)
+        embed = render_results_embed(question, options, counts, closed=False, poll_id=poll_id)
         view = PollView(self.bot, poll_id, options)
         await interaction.response.send_message(embed=embed, view=view)
         message = await interaction.original_response()
@@ -160,7 +159,7 @@ class Polls(commands.Cog, name="Polls"):
             scheduler.schedule_poll_close(self.bot.db, interaction.guild.id, ends_at, poll_id)
 
     @poll_group.command(name="close", description="Close a poll you started (or any poll, if you can manage the server)")
-    @app_commands.describe(poll_id="The poll's ID (shown nowhere obvious yet - ask whoever ran /poll start, or use the dashboard)")
+    @app_commands.describe(poll_id='The number after "Poll #" at the bottom of the poll')
     async def closepoll(self, interaction: discord.Interaction, poll_id: int):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
@@ -174,14 +173,15 @@ class Polls(commands.Cog, name="Polls"):
         if not (is_owner or is_manager):
             await interaction.response.send_message("Only the person who started this poll (or a server manager) can close it.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)
         error = await self._close_poll(interaction.guild, poll_id)
         if error:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"The poll is closed, but its Discord message could not be updated: {error}",
                 ephemeral=True,
             )
         else:
-            await interaction.response.send_message("Poll closed.", ephemeral=True)
+            await interaction.followup.send("Poll closed.", ephemeral=True)
 
     async def _close_poll(
         self, guild: discord.Guild, poll_id: int, *, propagate_http_errors: bool = False,
@@ -199,7 +199,7 @@ class Polls(commands.Cog, name="Polls"):
 
         counts = self.bot.db.poll_results(poll_id, len(poll["options"]))
         voters = self.bot.db.poll_voters(poll_id, len(poll["options"]))
-        embed = render_results_embed(poll["question"], poll["options"], counts, closed=True, voters=voters)
+        embed = render_results_embed(poll["question"], poll["options"], counts, closed=True, voters=voters, poll_id=poll_id)
 
         channel = guild.get_channel(poll["channel_id"])
         if channel is None:

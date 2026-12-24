@@ -76,7 +76,7 @@ class Cases(commands.Cog):
     @case.command(name="search", description="List a member's cases")
     @app_commands.describe(user="Whose cases to list")
     @manager_or_permission("moderate_members")
-    async def case_search(self, interaction: discord.Interaction, user: discord.Member):
+    async def case_search(self, interaction: discord.Interaction, user: discord.User):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
@@ -99,7 +99,7 @@ class Cases(commands.Cog):
     @case.command(name="edit", description="Edit a case's reason")
     @app_commands.describe(case_number="The case number", reason="The new reason")
     @manager_or_permission("moderate_members")
-    async def case_edit(self, interaction: discord.Interaction, case_number: int, reason: str):
+    async def case_edit(self, interaction: discord.Interaction, case_number: int, reason: app_commands.Range[str, 1, 400]):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
@@ -131,7 +131,7 @@ class Cases(commands.Cog):
     @app_commands.default_permissions(moderate_members=True)
     @app_commands.describe(user="Whose history to check")
     @manager_or_permission("moderate_members")
-    async def history(self, interaction: discord.Interaction, user: discord.Member):
+    async def history(self, interaction: discord.Interaction, user: discord.User):
         await self.case_search.callback(self, interaction, user)
 
     # ---- /notes ----
@@ -139,7 +139,7 @@ class Cases(commands.Cog):
     @notes.command(name="add", description="Add a private staff note about a member")
     @app_commands.describe(user="Who the note is about", note="The note text")
     @manager_or_permission("moderate_members")
-    async def notes_add(self, interaction: discord.Interaction, user: discord.Member, note: str):
+    async def notes_add(self, interaction: discord.Interaction, user: discord.User, note: app_commands.Range[str, 1, 1000]):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
@@ -150,7 +150,7 @@ class Cases(commands.Cog):
     @notes.command(name="view", description="View private staff notes about a member")
     @app_commands.describe(user="Whose notes to view")
     @manager_or_permission("moderate_members")
-    async def notes_view(self, interaction: discord.Interaction, user: discord.Member):
+    async def notes_view(self, interaction: discord.Interaction, user: discord.User):
         if interaction.guild is None:
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return

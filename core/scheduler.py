@@ -32,9 +32,13 @@ PERMANENT_RETRY_DELAY = 600    # permission/config failures: needs a human
 MAX_RETRY_DELAY = 3600
 MAX_RETRY_ATTEMPTS = 10        # transient budget (~hours with backoff)
 MAX_PERMANENT_ATTEMPTS = 5     # permanent budget, then give up loudly
+# At most one of these per member; a new one replaces the old.
+REPLACEABLE_EVENTS = {"unban", "revert_nick", "unmute_role"}
 
 
 def schedule_unban(db, guild_id: int, user_id: int, run_at: int) -> None:
+    # One timer per person: an older one would end a longer tempban early.
+    db.cancel_user_events(guild_id, "unban", user_id)
     db.insert_scheduled_event("unban", guild_id, run_at, {"user_id": user_id})
 
 
@@ -49,6 +53,12 @@ def schedule_nick_revert(db, guild_id: int, run_at: int, user_id: int, original_
     """original_nick is the member's nickname *before* the tempnick change -
     None means they had no nickname override (were showing their username).
     """
+    pending = db.get_user_event(guild_id, "revert_nick", user_id)
+    if pending is not None:
+        # Changing a temporary nickname again: the nickname to go back to is
+        # the one from before the first change, not the temporary one.
+        original_nick = pending[1].get("original_nick")
+        db.cancel_user_events(guild_id, "revert_nick", user_id)
     db.insert_scheduled_event("revert_nick", guild_id, run_at, {"user_id": user_id, "original_nick": original_nick})
 
 
@@ -201,6 +211,10 @@ def _handle_event_failure(db, event_id: int, event_name: str, guild_id: int, att
 
 async def _process_event(bot: discord.Client, db, event_id: int, event_name: str, guild_id: int, data: dict):
     """Run one event. Returns None, a detail string, or (status, detail)."""
+    if event_name in REPLACEABLE_EVENTS and db.get_scheduled_event(event_id, guild_id, event_name) is None:
+        # Cancelled or replaced (a permanent ban, a longer mute) after this
+        # batch of due events was read. Acting on it would undo the new one.
+        return
     if event_name == "unban":
         await _handle_unban(bot, guild_id, data)
     elif event_name == "reminder":
@@ -208,7 +222,7 @@ async def _process_event(bot: discord.Client, db, event_id: int, event_name: str
     elif event_name == "revert_nick":
         await _handle_revert_nick(bot, guild_id, data)
     elif event_name == "unmute_role":
-        await _handle_unmute_role(bot, db, event_id, guild_id, data)
+        await _handle_unmute_role(bot, db, guild_id, data)
     elif event_name == "add_reaction_role":
         return await _handle_add_reaction_role(bot, db, guild_id, data)
     elif event_name == "create_reaction_role_menu":
@@ -231,15 +245,26 @@ async def _process_event(bot: discord.Client, db, event_id: int, event_name: str
 
 async def _handle_unban(bot: discord.Client, guild_id: int, data: dict) -> None:
     guild = bot.get_guild(guild_id) or await bot.fetch_guild(guild_id)
-    await guild.unban(discord.Object(id=data["user_id"]))
+    try:
+        await guild.unban(discord.Object(id=data["user_id"]), reason="Temporary ban expired")
+    except discord.NotFound:
+        pass  # somebody already unbanned them
 
 
 async def _handle_reminder(bot: discord.Client, data: dict) -> None:
-    channel = bot.get_channel(data["channel_id"]) or await bot.fetch_channel(data["channel_id"])
-    await channel.send(
-        f"<@{data['user_id']}> reminder: {data['message']}",
-        allowed_mentions=discord.AllowedMentions(users=[discord.Object(id=int(data["user_id"]))]),
-    )
+    user = discord.Object(id=int(data["user_id"]))
+    text = f"<@{user.id}> reminder: {data['message']}"[:2000]
+    try:
+        channel = bot.get_channel(data["channel_id"]) or await bot.fetch_channel(data["channel_id"])
+        await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[user]))
+    except (discord.NotFound, discord.Forbidden):
+        # The channel was deleted or the bot can't post there any more, so
+        # send it privately instead of losing it.
+        person = bot.get_user(user.id) or await bot.fetch_user(user.id)
+        try:
+            await person.send(text)
+        except discord.Forbidden:
+            raise JobRefused("Couldn't deliver the reminder: no access to the channel, and their DMs are closed.")
 
 
 async def _handle_revert_nick(bot: discord.Client, guild_id: int, data: dict) -> None:
@@ -251,12 +276,7 @@ async def _handle_revert_nick(bot: discord.Client, guild_id: int, data: dict) ->
     await member.edit(nick=data["original_nick"], reason="Tempnick expired - reverting nickname")
 
 
-async def _handle_unmute_role(bot: discord.Client, db, event_id: int, guild_id: int, data: dict) -> None:
-    # A re-mute can replace an older expiry after the scheduler has already
-    # fetched its due rows. Verify this exact event still exists before acting;
-    # otherwise the stale timer could unmute someone early.
-    if db.get_scheduled_event(event_id, guild_id, "unmute_role") is None:
-        return
+async def _handle_unmute_role(bot: discord.Client, db, guild_id: int, data: dict) -> None:
     guild = bot.get_guild(guild_id) or await bot.fetch_guild(guild_id)
     try:
         member = guild.get_member(data["user_id"]) or await guild.fetch_member(data["user_id"])

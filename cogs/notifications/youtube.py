@@ -94,7 +94,7 @@ async def resolve_youtube_channel(session: aiohttp.ClientSession, raw: str) -> t
             if resp.status != 200:
                 return None
             html = await resp.text()
-    except aiohttp.ClientError:
+    except (aiohttp.ClientError, TimeoutError):
         return None
 
     id_match = CHANNEL_ID_IN_HTML_RE.search(html)
@@ -132,7 +132,7 @@ async def is_live_now(session: aiohttp.ClientSession, video_id: str) -> bool:
             if resp.status != 200:
                 return False
             html = await resp.text()
-    except aiohttp.ClientError:
+    except (aiohttp.ClientError, TimeoutError):
         return False
     return bool(_is_live_pattern(video_id).search(html))
 
@@ -205,7 +205,7 @@ def extract_new_videos(feed_text: str, last_video_id, limit: int = MAX_BACKLOG_P
     return newer
 
 
-from core.utils import fit_lines, manager_or_permission
+from core.utils import fit_lines, manager_or_permission, missing_channel_permissions
 
 class YouTube(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -253,9 +253,11 @@ class YouTube(commands.Cog):
             self.bot.db.set_youtube_channel_name(interaction.guild.id, channel_id, channel_name)
 
         display = f"**{channel_name}**" if channel_name else f"`{channel_id}`"
+        problem = missing_channel_permissions(announce_channel, interaction.guild.me, "send_messages")
         await interaction.followup.send(
             f"Watching {display} - new uploads will post in {announce_channel.mention}.\n"
             f"(Only videos uploaded *after* this point will be announced - not their existing back catalog.)"
+            + (f"\n⚠️ {problem}" if problem else "")
         )
 
     @youtube.command(name="list", description="List YouTube channels being watched")

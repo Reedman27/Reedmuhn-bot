@@ -290,6 +290,12 @@ class Music(commands.Cog, name="Music"):
             raise VoicelinkException("I am not connected to a voice channel. Use `/music play` first or `/music connect`.")
         return player
 
+    async def _require_track(self, interaction: discord.Interaction) -> voicelink.Player:
+        player = await self._require_player(interaction)
+        if not player.current:
+            raise VoicelinkException("Nothing is playing right now.")
+        return player
+
     @staticmethod
     def _in_player_channel(interaction: discord.Interaction, player: voicelink.Player) -> bool:
         voice = getattr(interaction.user, "voice", None)
@@ -503,7 +509,7 @@ class Music(commands.Cog, name="Music"):
     @music.command(name="seek", description="Seek within the current track")
     @app_commands.describe(position="Position such as 1:20 or 90")
     async def seek(self, interaction: discord.Interaction, position: str):
-        player = await self._require_player(interaction)
+        player = await self._require_track(interaction)
         if not await self._authorize_player_control(interaction, player, action="seek"):
             return
         value = format_to_ms(position)
@@ -512,7 +518,7 @@ class Music(commands.Cog, name="Music"):
 
     @music.command(name="forward", description="Move forward in the current track")
     async def forward(self, interaction: discord.Interaction, position: str = "10"):
-        player = await self._require_player(interaction)
+        player = await self._require_track(interaction)
         if not await self._authorize_player_control(interaction, player, action="forward"):
             return
         await player.seek(min(player.position + format_to_ms(position), player.current.length), interaction.user)
@@ -520,7 +526,7 @@ class Music(commands.Cog, name="Music"):
 
     @music.command(name="rewind", description="Move backward in the current track")
     async def rewind(self, interaction: discord.Interaction, position: str = "10"):
-        player = await self._require_player(interaction)
+        player = await self._require_track(interaction)
         if not await self._authorize_player_control(interaction, player, action="rewind"):
             return
         await player.seek(max(player.position - format_to_ms(position), 0), interaction.user)
@@ -528,7 +534,7 @@ class Music(commands.Cog, name="Music"):
 
     @music.command(name="replay", description="Restart the current track")
     async def replay(self, interaction: discord.Interaction):
-        player = await self._require_player(interaction)
+        player = await self._require_track(interaction)
         if not await self._authorize_player_control(interaction, player, action="replay"):
             return
         await player.seek(0, interaction.user)
@@ -620,9 +626,13 @@ class Music(commands.Cog, name="Music"):
             lyrics = (result or {}).get("default") if isinstance(result, dict) else None
             if not lyrics:
                 return await self._send_error(interaction, "No lyrics were found.")
-            if len(lyrics) > 3900:
-                lyrics = lyrics[:3897] + "..."
-            await interaction.followup.send(f"🎤 **{title}**{' — ' + artist if artist else ''}\n```text\n{lyrics}\n```")
+            # An embed holds 4,096 characters; a plain message only 2,000, so
+            # nearly every full song used to fail.
+            if len(lyrics) > 4000:
+                lyrics = lyrics[:3997] + "..."
+            await interaction.followup.send(embed=discord.Embed(
+                title=f"🎤 {title}{' — ' + artist if artist else ''}"[:256], description=lyrics,
+                color=discord.Color.blurple()))
         except Exception:
             logger.exception("Lyrics lookup failed")
             await self._send_error(interaction, "Lyrics lookup failed.")

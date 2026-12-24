@@ -6,7 +6,7 @@ from discord import app_commands
 from discord.ext import commands
 
 
-from core.utils import manager_or_permission
+from core.utils import fit_lines, manager_or_permission
 
 class CustomCommands(commands.Cog):
     TRIGGER_COOLDOWN_SECONDS = 3
@@ -23,12 +23,18 @@ class CustomCommands(commands.Cog):
     @customcommand.command(name="add", description="Add a custom command")
     @app_commands.describe(trigger="e.g. !rules", response="What the bot replies with")
     @manager_or_permission("manage_guild")
-    async def addcommand(self, interaction: discord.Interaction, trigger: str, response: str):
+    async def addcommand(self, interaction: discord.Interaction, trigger: app_commands.Range[str, 1, 100], response: app_commands.Range[str, 1, 2000]):
         if interaction.guild is None:
             await interaction.response.send_message("Only works in a server.", ephemeral=True)
             return
+        trigger = trigger.strip()
+        if not trigger:
+            await interaction.response.send_message("The trigger can't be only spaces.", ephemeral=True)
+            return
         self.bot.db.add_custom_command(interaction.guild.id, trigger, response)
-        await interaction.response.send_message(f"Added `{trigger}` -> `{response}`")
+        await interaction.response.send_message(
+            f"Added. When someone's whole message is `{trigger}`, I'll reply with:\n{response}"[:2000],
+            allowed_mentions=discord.AllowedMentions.none())
 
     @customcommand.command(name="remove", description="Remove a custom command")
     @app_commands.describe(trigger="The trigger to remove")
@@ -37,6 +43,7 @@ class CustomCommands(commands.Cog):
         if interaction.guild is None:
             await interaction.response.send_message("Only works in a server.", ephemeral=True)
             return
+        trigger = trigger.strip()
         removed = self.bot.db.remove_custom_command(interaction.guild.id, trigger)
         msg = f"Removed `{trigger}`" if removed else f"No custom command called `{trigger}`"
         await interaction.response.send_message(msg)
@@ -50,8 +57,8 @@ class CustomCommands(commands.Cog):
         if not rows:
             content = "No custom commands set up yet. Add one with `/customcommand add`."
         else:
-            content = "\n".join(f"`{trigger}` -> {response}" for trigger, response in rows)
-        await interaction.response.send_message(content)
+            content = fit_lines([f"`{trigger}` -> {response}" for trigger, response in rows])
+        await interaction.response.send_message(content, allowed_mentions=discord.AllowedMentions.none())
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
@@ -67,10 +74,13 @@ class CustomCommands(commands.Cog):
             return  # cooldown active - ignore silently rather than reply with an error, to avoid adding to the spam
         self._trigger_cooldowns[key] = now
 
-        await message.channel.send(
-            response,
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
+        try:
+            await message.channel.send(
+                response,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except discord.HTTPException:
+            return  # can't post in this channel
         self.bot.db.record_bot_event(
             "command.completed",
             message.guild.id,
