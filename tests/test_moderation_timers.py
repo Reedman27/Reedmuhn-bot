@@ -96,12 +96,18 @@ def _giveaway(db, get_guild):
 
 
 def test_giveaway_in_a_deleted_channel_stops_retrying(db):
-    guild = SimpleNamespace(id=GUILD, get_channel=lambda c: None, get_thread=lambda c: None)
+    guild = SimpleNamespace(id=GUILD, unavailable=False, get_channel=lambda c: None, get_thread=lambda c: None)
     assert _giveaway(db, lambda g: guild) == 1
 
 
 def test_giveaway_waits_while_the_server_is_unavailable(db):
     assert _giveaway(db, lambda g: None) == 0
+
+
+def test_giveaway_waits_out_a_discord_outage(db):
+    # During an outage the server is known, but looks like it has no channels.
+    guild = SimpleNamespace(id=GUILD, unavailable=True, get_channel=lambda c: None, get_thread=lambda c: None)
+    assert _giveaway(db, lambda g: guild) == 0
 
 
 def test_giveaway_end_refuses_another_servers_giveaway(db):

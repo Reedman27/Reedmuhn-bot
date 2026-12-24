@@ -102,6 +102,8 @@ async def test_giveaway_announcement_failure_releases_claim_for_retry():
             raise RuntimeError("Discord send failed")
 
     class FakeGuild:
+        unavailable = False
+
         def __init__(self, channel):
             self.channel = channel
 

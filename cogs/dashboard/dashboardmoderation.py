@@ -377,12 +377,14 @@ class DashboardModeration(commands.Cog):
         try:
             await guild.unban(discord.Object(id=user_id), reason=reason)
         except discord.NotFound:
+            self.bot.db.cancel_user_events(guild.id, "unban", user_id)
             return "That user isn't currently banned."
         except discord.Forbidden:
             return "The bot can't unban that user - check its Ban Members permission."
         except discord.HTTPException as exc:
             _raise_if_transient(exc)
             return f"Discord rejected the unban: {exc}"
+        self.bot.db.cancel_user_events(guild.id, "unban", user_id)
         self._history(guild.id, user_id, "unban", reason)
         await self._log(guild, "unban", user_id, reason)
         return None

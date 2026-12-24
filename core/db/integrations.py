@@ -169,11 +169,40 @@ class IntegrationsMixin:
         )
         self.conn.commit()
 
-    def ai_search_messages(self, guild_id: int, query: str, limit: int = 12) -> list[dict]:
+    def ai_update_indexed_message(self, guild_id: int, message_id: int, content: str) -> None:
+        """Follow an edit. Does nothing for a message that isn't indexed."""
+        content = (content or "").strip()[:2000]
+        if not content:
+            self.ai_forget_messages(guild_id, [message_id])
+            return
+        self.conn.execute(
+            "UPDATE ai_channel_messages SET content=? WHERE guild_id=? AND message_id=?", (content, guild_id, message_id))
+        self.conn.commit()
+
+    def ai_forget_messages(self, guild_id: int, message_ids) -> None:
+        """Drop messages from the index once they're deleted in Discord."""
+        self.conn.executemany(
+            "DELETE FROM ai_channel_messages WHERE guild_id=? AND message_id=?", [(guild_id, m) for m in message_ids])
+        self.conn.commit()
+
+    def ai_forget_channel(self, guild_id: int, channel_id: int) -> None:
+        self.conn.execute("DELETE FROM ai_channel_messages WHERE guild_id=? AND channel_id=?", (guild_id, channel_id))
+        self.conn.commit()
+
+    def ai_indexed_channels(self, guild_id: int) -> list[int]:
+        return [r[0] for r in self.conn.execute(
+            "SELECT DISTINCT channel_id FROM ai_channel_messages WHERE guild_id=?", (guild_id,))]
+
+    def ai_search_messages(self, guild_id: int, query: str, channel_ids: list[int], limit: int = 12) -> list[dict]:
+        """Search only ``channel_ids``: the caller decides what the answer may
+        reveal, and must not leave that out."""
+        if not channel_ids:
+            return []
+        in_channels = "channel_id IN (" + ",".join(str(int(c)) for c in channel_ids) + ")"
         terms = [t.lower() for t in __import__('re').findall(r"[\w'-]{3,}", query or "")][:8]
         if not terms:
             rows = self.conn.execute(
-                "SELECT channel_id, author_name, content, created_at FROM ai_channel_messages WHERE guild_id=? ORDER BY created_at DESC LIMIT ?",
+                "SELECT channel_id, author_name, content, created_at FROM ai_channel_messages WHERE guild_id=? AND " + in_channels + " ORDER BY created_at DESC LIMIT ?",
                 (guild_id, max(1, min(int(limit), 30))),
             ).fetchall()
         else:
@@ -182,7 +211,7 @@ class IntegrationsMixin:
                 clauses.append("LOWER(content) LIKE ?")
                 params.append(f"%{term}%")
             rows = self.conn.execute(
-                "SELECT channel_id, author_name, content, created_at FROM ai_channel_messages WHERE guild_id=? AND (" + " OR ".join(clauses) + ") ORDER BY created_at DESC LIMIT ?",
+                "SELECT channel_id, author_name, content, created_at FROM ai_channel_messages WHERE guild_id=? AND " + in_channels + " AND (" + " OR ".join(clauses) + ") ORDER BY created_at DESC LIMIT ?",
                 (*params, max(1, min(int(limit), 30))),
             ).fetchall()
         return [{"channel_id": r[0], "author_name": r[1], "content": r[2], "created_at": r[3]} for r in rows]

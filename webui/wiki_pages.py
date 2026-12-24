@@ -926,7 +926,8 @@ TOPICS = [
                     "5 questions per member per minute in each server.",
                     "Prompts up to 4000 characters.",
                     "Channel indexing is opt-in. When it is on, relevant indexed messages are sent to your provider "
-                    "as context; /ai clearindex deletes the index.",
+                    "as context. /ask only uses channels that everyone who can see its answer can read, and deleted messages"
+                    " leave the index; /ai clearindex deletes all of it.",
                 ],
             ),
         ],

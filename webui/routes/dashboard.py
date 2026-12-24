@@ -429,7 +429,7 @@ async def snapshots_page(request: Request, guild_id: int):
         def _resolve(ref: str):
             if ref == "current":
                 return "Current live settings", db.capture_config_snapshot_data(guild_id)
-            snap = db.get_config_snapshot(guild_id, int(ref))
+            snap = db.get_config_snapshot(guild_id, int(ref)) if re.fullmatch(r"[0-9]{1,18}", ref) else None
             return (snap["name"], snap["data"]) if snap else (None, None)
 
         name_a, data_a = _resolve(compare_a)

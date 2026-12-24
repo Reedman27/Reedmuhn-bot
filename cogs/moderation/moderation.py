@@ -271,6 +271,9 @@ class Moderation(commands.Cog):
                 ephemeral=True,
             )
             return
+        except discord.HTTPException as exc:
+            await interaction.response.send_message(f"Discord rejected that: {exc}", ephemeral=True)
+            return
 
         self.bot.db.delete_scheduled_event(event_id, interaction.guild.id)
         await interaction.response.send_message(f"Reverted {user.mention}'s nickname early.")

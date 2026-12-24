@@ -87,10 +87,10 @@ def configure_persistent_logging(db_path: str) -> str:
     add_rotating(error_path, logging.ERROR)
     return system_path
 
-# Discord's hard cap on top-level application commands (per bot, global
-# scope). See the command-count check in setup_hook() below.
 # Top-level commands that also work in a DM with the bot.
 DM_COMMANDS = frozenset({"fun", "help", "ping", "remindme", "source"})
+# Discord's hard cap on top-level application commands (per bot, global
+# scope). See the command-count check in setup_hook() below.
 DISCORD_COMMAND_LIMIT = 100
 DISCORD_COMMAND_WARN_THRESHOLD = 90
 
@@ -588,6 +588,13 @@ class MyBot(commands.Bot):
             content = f"Slow down - try that again in {error.retry_after:.1f}s."
         elif isinstance(error, discord.app_commands.CheckFailure):
             content = "You can't use this command here."
+        elif isinstance(error, discord.app_commands.TransformerError):
+            content = (f"I couldn't use `{error.value}` there. If that's a person, they may have left the server."
+                       if isinstance(error.value, str) and len(error.value) <= 100
+                       else "I couldn't use one of those options. If it's a person, they may have left the server.")
+        elif isinstance(error, (discord.app_commands.CommandNotFound, discord.app_commands.CommandSignatureMismatch)):
+            logger.warning("Discord sent an out-of-date command: %s", error)
+            content = "That command was just updated. Wait a minute, restart Discord (Ctrl+R on a computer) and try again."
         else:
             if getattr(error, "__traceback__", None) is not None:
                 logger.error(

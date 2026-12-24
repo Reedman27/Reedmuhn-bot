@@ -31,6 +31,9 @@ class CustomCommands(commands.Cog):
         if not trigger:
             await interaction.response.send_message("The trigger can't be only spaces.", ephemeral=True)
             return
+        if not response.strip():
+            await interaction.response.send_message("The response can't be only spaces.", ephemeral=True)
+            return
         self.bot.db.add_custom_command(interaction.guild.id, trigger, response)
         await interaction.response.send_message(
             f"Added. When someone's whole message is `{trigger}`, I'll reply with:\n{response}"[:2000],
@@ -44,6 +47,10 @@ class CustomCommands(commands.Cog):
             await interaction.response.send_message("Only works in a server.", ephemeral=True)
             return
         trigger = trigger.strip()
+        # Triggers work in any case, so "!rules" also removes a saved "!Rules".
+        saved = [t for t, _response in self.bot.db.list_custom_commands(interaction.guild.id)]
+        if trigger not in saved:
+            trigger = next((t for t in saved if t.lower() == trigger.lower()), trigger)
         removed = self.bot.db.remove_custom_command(interaction.guild.id, trigger)
         msg = f"Removed `{trigger}`" if removed else f"No custom command called `{trigger}`"
         await interaction.response.send_message(msg)

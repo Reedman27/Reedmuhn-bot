@@ -12,6 +12,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
@@ -59,7 +60,7 @@ async def add_custom_command(request: Request, guild_id: int, trigger: str = For
         return r
     trigger = trigger.strip()
     response = response.strip()
-    if not trigger or len(trigger) > 100 or len(response) > 2000:
+    if not trigger or not response or len(trigger) > 100 or len(response) > 2000:
         return RedirectResponse(f"/guild/{guild_id}/commands?error=invalid", status_code=303)
     db.add_custom_command(guild_id, trigger, response)
     return RedirectResponse(f"/guild/{guild_id}/commands?flash=saved", status_code=303)
@@ -115,7 +116,8 @@ async def scheduled_page(request: Request, guild_id: int, nick_q: str = ""):
 async def cancel_reminder(request: Request, guild_id: int, event_id: int = Form(...)):
     if (r := await require_auth(request)):
         return r
-    db.delete_scheduled_event(event_id, guild_id)
+    if db.get_scheduled_event(event_id, guild_id, "reminder"):
+        db.delete_scheduled_event(event_id, guild_id)
     return RedirectResponse(f"/guild/{guild_id}/scheduled?flash=saved", status_code=303)
 
 
@@ -216,6 +218,15 @@ async def ai_page(request: Request, guild_id: int):
     return render(request, "ai.html", guild_id, "ai", cfg=view)
 
 
+def _url_origin(url: str) -> tuple:
+    try:
+        parts = urlsplit(url.strip())
+        scheme = parts.scheme.lower()
+        return scheme, (parts.hostname or "").lower(), parts.port or {"https": 443, "http": 80}.get(scheme)
+    except ValueError:
+        return (url,)
+
+
 @app.post("/guild/{guild_id}/ai/save")
 async def ai_save(
     request: Request, guild_id: int,
@@ -236,8 +247,13 @@ async def ai_save(
     model = model.strip()[:200] or "gpt-4o-mini"
     system_prompt = system_prompt.strip()[:2000] or "You are ReedMuhn, a helpful Discord assistant. Be concise and follow the server context when provided."
     old = db.get_ai_config(guild_id)
+    key_cleared = False
     if not api_key.strip():
         api_key = old["api_key"]
+        # A saved key can't be read back here. Sending it to a different
+        # address would get around that, so it stays with the one it's for.
+        if api_key and _url_origin(base_url) != _url_origin(old["base_url"]):
+            api_key, key_cleared = "", True
     db.set_ai_config(
         guild_id,
         enabled=enabled == "on",
@@ -253,7 +269,7 @@ async def ai_save(
         index_channels=index_channels == "on",
         index_message_limit=max(50, min(5000, index_message_limit)),
     )
-    return RedirectResponse(f"/guild/{guild_id}/ai?saved=1", status_code=303)
+    return RedirectResponse(f"/guild/{guild_id}/ai?saved=1" + ("&key=cleared" if key_cleared else ""), status_code=303)
 
 
 @app.get("/guild/{guild_id}/tempvoice")

@@ -21,7 +21,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from core.utils import fit_lines, manager_or_permission
+from core.utils import channel_scope_ids, fit_lines, manager_or_permission
 
 logger = logging.getLogger("logging_cog")
 
@@ -616,7 +616,7 @@ class LoggingCog(commands.Cog, name="Logging"):
             source="discord_event",
             status="success",
         )
-        if self.bot.db.is_log_channel_ignored(before.guild.id, before.channel.id):
+        if self._ignored(before.guild, before.channel.id):
             return
         embed = discord.Embed(
             description=f"**Message edited in {before.channel.mention}** [Jump to message]({after.jump_url})",
@@ -645,7 +645,7 @@ class LoggingCog(commands.Cog, name="Logging"):
         guild = self.bot.get_guild(payload.guild_id)
         if guild is None:
             return
-        if self.bot.db.is_log_channel_ignored(guild.id, payload.channel_id):
+        if self._ignored(guild, payload.channel_id):
             return
 
         message = payload.cached_message
@@ -719,6 +719,12 @@ class LoggingCog(commands.Cog, name="Logging"):
         embed.set_footer(text=f"User ID: {message.author.id}")
         await self._log(message.guild, "messages", embed)
 
+    def _ignored(self, guild: discord.Guild, channel_id: int) -> bool:
+        """Ignored itself, or a thread inside an ignored channel."""
+        channel = guild.get_channel_or_thread(channel_id)
+        ids = channel_scope_ids(channel) if channel is not None else {channel_id}
+        return any(self.bot.db.is_log_channel_ignored(guild.id, i) for i in ids)
+
     @commands.Cog.listener()
     async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent):
         """Raw counterpart to on_bulk_message_delete for the same reason as
@@ -729,7 +735,7 @@ class LoggingCog(commands.Cog, name="Logging"):
         guild = self.bot.get_guild(payload.guild_id)
         if guild is None:
             return
-        if self.bot.db.is_log_channel_ignored(guild.id, payload.channel_id):
+        if self._ignored(guild, payload.channel_id):
             return
 
         if payload.cached_messages:

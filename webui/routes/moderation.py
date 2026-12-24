@@ -314,10 +314,13 @@ async def unban_tempban_now(request: Request, guild_id: int, event_id: int = For
         return r
     event = db.get_scheduled_event(event_id, guild_id, "unban")
     if event:
-        _event_id, _name, _run_at, data = event
-        db.delete_scheduled_event(event_id, guild_id)
-        parsed = json.loads(data)
-        db.insert_scheduled_event("unban", guild_id, int(time.time()), {"user_id": parsed["user_id"]})
+        # Through the moderation queue, so the bot checks that whoever clicked
+        # may lift bans. The timer stays until the unban has worked.
+        db.queue_mod_action(
+            guild_id, int(json.loads(event[3])["user_id"]), "unban", None,
+            "Temporary ban ended early (dashboard)", requested_by=_requester_id(request))
+        await _wake("mod_action")
+        return RedirectResponse(f"/guild/{guild_id}/moderation?action=queued&tab=tempbans", status_code=303)
     return RedirectResponse(f"/guild/{guild_id}/moderation?tab=tempbans", status_code=303)
 
 
@@ -335,7 +338,7 @@ async def queue_dashboard_mod_action(
 
     manual = user_id_manual.strip()
     if manual:
-        if not manual.isdigit():
+        if not re.fullmatch(r"[0-9]{15,20}", manual):
             return RedirectResponse(f"/guild/{guild_id}/moderation?error=action", status_code=303)
         target_id = int(manual)
     elif user_id.strip().isdigit():
@@ -354,7 +357,7 @@ async def queue_dashboard_mod_action(
             "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800,
             "mo": 30 * 86400, "y": 365 * 86400,
         }.get(duration_unit)
-        if not duration_value.strip().isdigit() or unit_seconds is None:
+        if not re.fullmatch(r"[0-9]{1,9}", duration_value.strip()) or unit_seconds is None:
             return RedirectResponse(f"/guild/{guild_id}/moderation?error=action", status_code=303)
         duration_seconds = int(duration_value) * unit_seconds
         max_seconds = MOD_ACTION_TIMEOUT_MAX_SECONDS if action == "timeout" else 365 * 86400
@@ -845,7 +848,7 @@ async def add_automod_escalation_tier(
             "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800,
             "mo": 30 * 86400, "y": 365 * 86400,
         }.get(duration_unit)
-        if not duration_value.strip().isdigit() or unit_seconds is None:
+        if not re.fullmatch(r"[0-9]{1,9}", duration_value.strip()) or unit_seconds is None:
             return RedirectResponse(f"/guild/{guild_id}/automod?error=invalid", status_code=303)
         duration_seconds = int(duration_value) * unit_seconds
         max_seconds = AUTOMOD_MAX_TIMEOUT_SECONDS if action == "timeout" else 365 * 86400

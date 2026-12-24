@@ -106,7 +106,6 @@ class Emergency(commands.Cog):
     async def _lockdown(self, guild: discord.Guild, started_by: int) -> dict:
         everyone = guild.default_role
         me = guild.me
-        prior_by_channel: dict[int, bool | None] = {}
         locked, skipped, failed = 0, 0, 0
 
         for channel in guild.text_channels:
@@ -117,17 +116,18 @@ class Emergency(commands.Cog):
             if overwrite.send_messages is False:
                 skipped += 1  # already locked - don't record or touch it, Unlock shouldn't un-restrict this one
                 continue
-            prior_by_channel[channel.id] = overwrite.send_messages
+            prior = overwrite.send_messages
             overwrite.send_messages = False
             try:
                 await channel.set_permissions(everyone, overwrite=overwrite, reason="Emergency lockdown (dashboard)")
-                locked += 1
-            except (discord.Forbidden, discord.HTTPException):
+            except discord.HTTPException:
                 failed += 1
-                prior_by_channel.pop(channel.id, None)
+                continue
+            locked += 1
+            # Saved per channel: a restart halfway must not leave channels
+            # locked that Unlock knows nothing about.
+            self._remember_locked(guild.id, {channel.id: prior}, started_by)
 
-        if prior_by_channel:
-            self._remember_locked(guild.id, prior_by_channel, started_by)
         return {"locked": locked, "already_locked": skipped, "failed": failed}
 
     def _remember_locked(self, guild_id: int, new_priors: dict[int, bool | None], started_by: int) -> None:
@@ -240,7 +240,9 @@ class Emergency(commands.Cog):
             try:
                 await invite.delete(reason="Emergency: revoke all invites (dashboard)")
                 revoked += 1
-            except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+            except discord.NotFound:
+                revoked += 1  # expired or already removed: gone either way
+            except discord.HTTPException:
                 failed += 1
         return {"revoked": revoked, "failed": failed, "total": len(invites)}
 

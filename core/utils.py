@@ -404,6 +404,12 @@ def format_duration(seconds: int) -> str:
     return " ".join(parts) or "0s"
 
 
+def channel_scope_ids(channel) -> set[int]:
+    """The channel's ID, plus its parent's for a thread. Picking a channel in
+    a setting ("ignore this one") covers the threads inside it."""
+    return {channel.id} | ({parent} if (parent := getattr(channel, "parent_id", None)) else set())
+
+
 def missing_channel_permissions(channel, me, *permissions: str) -> str | None:
     """A sentence naming what the bot lacks in ``channel``, or None if it's
     fine. Setup commands use it so a channel the bot can't post in is

@@ -10,6 +10,16 @@ New
   category. The bot told people to run `/setuptickets`, which didn't exist.
 - Durations accept `1h30m`, `10 minutes` and `1 day and 2 hours`.
 
+Security and privacy
+- **`/ask` no longer reveals private channels.** With channel indexing on, it
+  searched every indexed channel for anyone who asked. It now only uses
+  channels that everyone who can see the answer can read. Deleted messages and
+  channels leave the index, and edits are followed.
+- **"Unban now" on the dashboard checks permissions** like the other
+  moderation buttons: whoever clicks it needs Ban Members in Discord.
+- **A saved AI key is only sent to the address it was saved for.** Changing the
+  API base URL removes it, so it has to be entered again.
+
 Moderation
 - **A permanent ban, or a longer tempban, is no longer undone** when an
   earlier tempban on the same person runs out.
@@ -23,6 +33,11 @@ Moderation
   the rest. You can't unmute yourself or someone ranked above you.
 - `tempban`, warnings and cases work for people who have left the server.
 - A second temporary nickname no longer loses the original one.
+- Restoring a settings snapshot also turns off what was off when it was taken,
+  and covers goodbye messages, mute permissions and ticket options.
+- Ignored log channels, no-XP channels and invite-exempt channels now cover the
+  threads inside them.
+- A lockdown interrupted by a restart can be fully unlocked again.
 - Unmuting early cancels the timer, so it can't end a later mute.
 
 Tickets, modmail and other features
@@ -31,6 +46,8 @@ Tickets, modmail and other features
   messages no longer open two threads, long messages are delivered whole, and
   choosing between servers works.
 - **`/music lyrics` works for full songs**; it failed for nearly all of them.
+- `/music playlist add` with a song name adds that song, not every search
+  result, and says so when the playlist is full.
 - `/extras giveaway-end` only ends giveaways from the same server. It accepted
   any server's message ID. It takes a message link too. People who left can't
   win, and a giveaway whose channel was deleted no longer retries forever.

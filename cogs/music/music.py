@@ -290,6 +290,12 @@ class Music(commands.Cog, name="Music"):
             raise VoicelinkException("I am not connected to a voice channel. Use `/music play` first or `/music connect`.")
         return player
 
+    @staticmethod
+    def _picked_tracks(result) -> list:
+        """A playlist link means all of it. Otherwise the results are search
+        matches for one song, so take the best one, not all of them."""
+        return list(result.tracks) if isinstance(result, voicelink.Playlist) else list(result or [])[:1]
+
     async def _require_track(self, interaction: discord.Interaction) -> voicelink.Player:
         player = await self._require_player(interaction)
         if not player.current:
@@ -685,7 +691,7 @@ class Music(commands.Cog, name="Music"):
             try:
                 node = NodePool.get_node()
                 result = await node.get_tracks(link, requester=interaction.user)
-                tracks = result.tracks if isinstance(result, voicelink.Playlist) else result
+                tracks = self._picked_tracks(result)
                 _, max_tracks, _ = Config.get_playlist_config()
                 playlists[new_id]["tracks"] = [t.track_id for t in tracks[:max_tracks]]
             except Exception as exc:
@@ -723,14 +729,19 @@ class Music(commands.Cog, name="Music"):
             return await self._send_error(interaction, "Playlist not found.")
         node = NodePool.get_node()
         result = await node.get_tracks(query, requester=interaction.user)
-        tracks = result.tracks if isinstance(result, voicelink.Playlist) else result
+        tracks = self._picked_tracks(result)
         if not tracks:
             return await self._send_error(interaction, "No track found.")
         _, max_tracks, _ = Config.get_playlist_config()
-        updated = playlists[target_id].get("tracks", []) + [t.track_id for t in tracks]
-        updated = updated[:max_tracks]
+        current = playlists[target_id].get("tracks", [])
+        new = [t.track_id for t in tracks][:max(0, max_tracks - len(current))]
+        if not new:
+            return await self._send_error(interaction, f"**{name}** is full ({max_tracks} tracks).")
+        updated = current + new
         await SQLiteMusicDB.update_user(interaction.user.id, {"$set": {f"playlist.{target_id}.tracks": updated}})
-        await interaction.followup.send(f"➕ Added **{len(tracks[:max_tracks])}** track(s) to **{name}**.")
+        what = f"**{tracks[0].title}**" if len(tracks) == 1 else f"**{len(new)}** track(s)"
+        full = f" It's full now, so {len(tracks) - len(new)} didn't fit." if len(new) < len(tracks) else ""
+        await interaction.followup.send(f"➕ Added {what} to **{name}**.{full}"[:2000])
 
     @playlist.command(name="play", description="Play a saved playlist")
     @app_commands.describe(name="Exact playlist name")

@@ -12,6 +12,14 @@ logger = logging.getLogger("db")
 
 class SnapshotsMixin:
 
+    # guild_config columns a restore writes back exactly as captured.
+    _RESTORED_GUILD_CONFIG = (
+        "welcome_channel_id", "welcome_message", "welcome_card_enabled", "goodbye_channel_id", "goodbye_message",
+        "autorole_id", "birthday_channel_id", "birthday_self_register", "sticky_roles_enabled",
+        "muted_deny_send_messages", "muted_deny_reactions", "muted_deny_threads", "muted_deny_connect",
+        "muted_deny_speak", "muted_deny_stream", "muted_deny_view_channel",
+    )
+
     # ---- config snapshots (scoped to ReedMuhn's own settings tables, not
     # live Discord role/channel permissions - see the note in emergency.py
     # about why actual Discord permissions are out of scope here) ----
@@ -106,20 +114,17 @@ class SnapshotsMixin:
         restore_config_snapshot_data, which provides the transaction guard
         this method relies on."""
         gc = data.get("guild_config", {})
-        if gc.get("welcome_channel_id") and gc.get("welcome_message"):
-            self.set_welcome(guild_id, gc["welcome_channel_id"], gc["welcome_message"])
-        self.set_welcome_card_enabled(guild_id, bool(gc.get("welcome_card_enabled")))
-        if gc.get("autorole_id"):
-            self.set_autorole(guild_id, gc["autorole_id"])
-        else:
-            self.clear_autorole(guild_id)
-        if gc.get("birthday_channel_id"):
-            self.set_birthday_channel(guild_id, gc["birthday_channel_id"])
-        if "birthday_self_register" in gc:
-            self.set_birthday_self_register(guild_id, bool(gc["birthday_self_register"]))
+        # Includes what was off: a channel picked after the snapshot is unset
+        # again. Settings an older snapshot doesn't have are left alone.
+        self.conn.execute("INSERT OR IGNORE INTO guild_config (guild_id) VALUES (?)", (guild_id,))
+        for column in self._RESTORED_GUILD_CONFIG:
+            if column in gc:
+                self.conn.execute(f"UPDATE guild_config SET {column}=? WHERE guild_id=?", (gc[column], guild_id))
+        if "muted_strip_roles" in gc:
+            self.set_muted_strip_roles(guild_id, bool(gc["muted_strip_roles"]))
+        # Never unset: people may be muted with the current role right now.
         if gc.get("muted_role_id"):
             self.set_muted_role(guild_id, gc["muted_role_id"])
-        self.set_sticky_roles_enabled(guild_id, bool(gc.get("sticky_roles_enabled")))
 
         automod = data.get("automod")
         if automod:
@@ -130,8 +135,10 @@ class SnapshotsMixin:
             self.set_verification_config(guild_id, bool(v.get("enabled")), v.get("channel_id"), v.get("role_id"), v.get("message") or "")
 
         t = data.get("tickets")
-        if t and t.get("category_id") and t.get("support_role_id"):
-            self.set_ticket_config(guild_id, t["category_id"], t["support_role_id"])
+        if t:
+            self.set_ticket_config(guild_id, t.get("category_id"), t.get("support_role_id"))
+            if "delete_on_close" in t:
+                self.set_ticket_delete_on_close(guild_id, bool(t["delete_on_close"]), t.get("delete_delay_seconds", 10))
         if t and t.get("panel_channel_id"):
             self.set_ticket_panel_config(
                 guild_id, t["panel_channel_id"], t.get("panel_title") or "Support",

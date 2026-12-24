@@ -222,14 +222,12 @@ async def set_extras_xp_route(request: Request, guild_id: int, user_id: int = Fo
         return r
     if amount < 0 or amount > EXTRAS_MAX_AMOUNT:
         return RedirectResponse(f"/guild/{guild_id}/leveling?error=xpamount", status_code=303)
-    current = db.get_extras_xp(guild_id, user_id)
-    if op == "add":
-        new_xp = current + amount
-    elif op == "subtract":
-        new_xp = current - amount
+    # Relative changes are one database step: the bot hands out XP all the
+    # time, and reading first then writing would undo what it added between.
+    if op in ("add", "subtract"):
+        result = db.add_extras_xp(guild_id, user_id, amount if op == "add" else -amount)
     else:
-        new_xp = amount
-    result = db.set_extras_xp_detailed(guild_id, user_id, new_xp)
+        result = db.set_extras_xp_detailed(guild_id, user_id, amount)
     # This process has no Discord connection, so it can't hand out the reward
     # roles the new level earns. Queue the work for the bot (same mechanism as
     # the reaction-role and giveaway actions above) - otherwise an admin
@@ -334,14 +332,10 @@ async def set_extras_balance_route(request: Request, guild_id: int, user_id: int
         return r
     if amount < 0 or amount > EXTRAS_MAX_AMOUNT:
         return RedirectResponse(f"/guild/{guild_id}/economy?error=coinamount", status_code=303)
-    current = db.get_extras_balance(guild_id, user_id)
-    if op == "add":
-        new_balance = current + amount
-    elif op == "subtract":
-        new_balance = current - amount
+    if op in ("add", "subtract"):
+        db.add_extras_balance(guild_id, user_id, amount if op == "add" else -amount)
     else:
-        new_balance = amount
-    db.set_extras_balance(guild_id, user_id, new_balance)
+        db.set_extras_balance(guild_id, user_id, amount)
     return RedirectResponse(f"/guild/{guild_id}/economy?saved=1", status_code=303)
 
 

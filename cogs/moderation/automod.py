@@ -55,13 +55,17 @@ TIMED_ACTIONS = {"mute_role", "timeout", "tempban"}
 RESOLVING_ACTIONS = {"mute_role", "timeout", "kick", "ban", "tempban"}
 # Actions after which the bot can no longer send the member a DM.
 REMOVING_ACTIONS = {"kick", "ban", "tempban"}
+TRACKER_PRUNE_SECONDS = 600
+TRACKER_IDLE_SECONDS = 6 * 3600
 # Discord's own hard cap on a single timeout.
 MAX_TIMEOUT_SECONDS = 28 * 86400
 
 
-from core.utils import can_moderate, fit_lines, manager_or_permission
+from core.utils import can_moderate, channel_scope_ids, fit_lines, manager_or_permission
 
 class AutoMod(commands.Cog):
+    _trackers_pruned_at = 0.0
+
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         bot.register_webui_wake("automod", self._poll_queue_decisions)
@@ -416,8 +420,9 @@ class AutoMod(commands.Cog):
         # it *before* this message is added to the tracker, or the current
         # message would count as its own history.
         key = (message.guild.id, message.channel.id, message.author.id)
-        tracker = self.trackers[key]
         now = time.time()
+        self._prune_trackers(now)
+        tracker = self.trackers[key]
 
         blocked_invites = await self._blocked_invite_codes(message, cfg) if cfg["block_invites"] else []
         invite_mode = cfg["invite_mode"]
@@ -450,6 +455,16 @@ class AutoMod(commands.Cog):
         reason, queue_for_review, detail = violation
         await self._handle_violation(message, reason, cfg, queue_for_review, detail=detail)
 
+    def _prune_trackers(self, now: float) -> None:
+        """Forget people who went quiet. There's one tracker (with message
+        text) per person per channel, so on a busy server they only piled up."""
+        if now - self._trackers_pruned_at < TRACKER_PRUNE_SECONDS:
+            return
+        self._trackers_pruned_at = now
+        for key, tracker in list(self.trackers.items()):
+            if not tracker.timestamps or now - tracker.timestamps[-1] > TRACKER_IDLE_SECONDS:
+                del self.trackers[key]
+
     async def _resolve_invite_guild(self, code: str) -> int | None:
         """Which server an invite code leads to, or None if it can't be
         resolved. Cached so repeated posts of the same code cost nothing."""
@@ -480,7 +495,7 @@ class AutoMod(commands.Cog):
             return []
         db = self.bot.db
         guild = message.guild
-        if message.channel.id in set(db.list_automod_invite_exempt_channels(guild.id)):
+        if not channel_scope_ids(message.channel).isdisjoint(db.list_automod_invite_exempt_channels(guild.id)):
             return []
         allow = db.list_automod_invite_allow(guild.id)
         allowed_codes = {value for kind, value in allow if kind == "code"}

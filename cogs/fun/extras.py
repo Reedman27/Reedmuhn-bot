@@ -185,7 +185,9 @@ class Extras(commands.Cog):
     async def on_message(self, message):
         if message.author.bot or not message.guild:
             return
-        if self.db.is_extras_noxp_channel(message.guild.id, message.channel.id):
+        if not isinstance(message.author, discord.Member):
+            return  # they left right after posting
+        if any(self.db.is_extras_noxp_channel(message.guild.id, i) for i in utils.channel_scope_ids(message.channel)):
             return
         # Short per-message XP cooldown - fine to lose on a restart, so it
         # lives in Redis (or the in-memory fallback) rather than SQLite.
@@ -423,8 +425,8 @@ class Extras(commands.Cog):
             self.db.conn.commit()
 
         guild = self.bot.get_guild(row[0])
-        if guild is None:
-            unclaim()  # not connected to that server right now
+        if guild is None or guild.unavailable:
+            unclaim()  # not connected to that server right now, or it's having an outage
             return False
         channel = guild.get_channel(row[1]) or guild.get_thread(row[1])
         if not channel:

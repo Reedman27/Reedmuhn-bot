@@ -97,6 +97,39 @@ def _extract_text(data: dict[str, Any]) -> str:
     return ""
 
 
+def _can_read(channel, who) -> bool:
+    granted = channel.permissions_for(who)
+    return granted.view_channel and granted.read_message_history
+
+
+def answerable_channel_ids(guild: discord.Guild, asker: discord.Member, current, indexed: list[int]) -> list[int]:
+    """Which indexed channels /ask may draw on.
+
+    The answer is posted in ``current`` for everyone there to see. So a channel
+    counts only if the asker can read it *and* so can everybody who can see
+    ``current``; otherwise staff asking in a public channel would leak staff
+    messages.
+    """
+    audience = [asker]
+    audience += [role for role in guild.roles if not role.is_bot_managed() and current.permissions_for(role).view_channel]
+    # People let into this one channel by name, e.g. whoever opened a ticket.
+    place = getattr(current, "parent", None) or current
+    audience += [who for who, rule in place.overwrites.items()
+                 if isinstance(who, discord.Member) and not who.bot and rule.view_channel]
+    allowed = []
+    for channel_id in indexed:
+        channel = guild.get_channel_or_thread(channel_id)
+        if channel is None:
+            continue
+        if channel.id != current.id:
+            if isinstance(channel, discord.Thread) and channel.is_private():
+                continue  # only the people added to it can read it
+            if not all(_can_read(channel, who) for who in audience):
+                continue
+        allowed.append(channel_id)
+    return allowed
+
+
 class AI(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -143,6 +176,34 @@ class AI(commands.Cog):
             )
         except Exception:
             logger.warning("Failed to index AI message %s in guild %s", message.id, message.guild.id, exc_info=True)
+
+    # The index must not outlive what it copied: deleted messages go, edited
+    # ones follow the edit. Raw events, because most messages aren't cached.
+    @commands.Cog.listener()
+    async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent):
+        if payload.guild_id is None or "content" not in payload.data:
+            return
+        message = getattr(payload, "message", None)  # discord.py 2.5+
+        content = message.clean_content if message is not None else payload.data["content"]
+        self.bot.db.ai_update_indexed_message(payload.guild_id, payload.message_id, content)
+
+    @commands.Cog.listener()
+    async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent):
+        if payload.guild_id is not None:
+            self.bot.db.ai_forget_messages(payload.guild_id, [payload.message_id])
+
+    @commands.Cog.listener()
+    async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent):
+        if payload.guild_id is not None:
+            self.bot.db.ai_forget_messages(payload.guild_id, payload.message_ids)
+
+    @commands.Cog.listener()
+    async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel):
+        self.bot.db.ai_forget_channel(channel.guild.id, channel.id)
+
+    @commands.Cog.listener()
+    async def on_raw_thread_delete(self, payload: discord.RawThreadDeleteEvent):
+        self.bot.db.ai_forget_channel(payload.guild_id, payload.thread_id)
 
     ai = app_commands.Group(name="ai", description="AI channel-indexing admin commands", default_permissions=discord.Permissions(manage_guild=True))
 
@@ -237,11 +298,14 @@ class AI(commands.Cog):
 
         if cfg["index_channels"]:
             try:
-                hits = self.bot.db.ai_search_messages(interaction.guild.id, prompt, limit=12)
+                allowed = answerable_channel_ids(
+                    interaction.guild, interaction.user, interaction.channel,
+                    self.bot.db.ai_indexed_channels(interaction.guild.id))
+                hits = self.bot.db.ai_search_messages(interaction.guild.id, prompt, allowed, limit=12)
                 if hits:
                     indexed_lines = []
                     for hit in hits:
-                        channel_obj = interaction.guild.get_channel(hit["channel_id"])
+                        channel_obj = interaction.guild.get_channel_or_thread(hit["channel_id"])
                         channel_name = channel_obj.mention if channel_obj else f"channel-{hit['channel_id']}"
                         indexed_lines.append(f"{channel_name} · {hit['author_name']}: {hit['content'][:700]}")
                     messages.append({
