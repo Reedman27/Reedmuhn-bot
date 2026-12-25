@@ -1,4 +1,65 @@
-# ReedMuhn Bot - Engineering Audit (2026-11-30)
+# Reedmuhn Bot - Engineering Audits
+
+The newest audit is first. Every security fix is listed in
+[.github/SECURITY.md](.github/SECURITY.md), every user-visible change in
+[docs/CHANGELOG.md](docs/CHANGELOG.md).
+
+# Audit of 2026-12-25
+
+Scope: the whole repository, read line by line: bot, 40 cogs, music engine,
+dashboard (routes, templates, JavaScript), database layer, container files, CI
+and scripts. The fixes were then audited again, and every document checked
+against the code.
+
+## The weakest part of each area, and what changed
+
+| Area | Weakest point found | Now |
+|---|---|---|
+| Moderation | People could clear their own record | Refused, except for the owner and Administrators |
+| Anti-Nuke | Bans made through the bot weren't counted | Counted for the person who asked; only the owner can loosen it |
+| AutoMod | Editing an old message skipped the filter | Edits are checked even when the message isn't in memory |
+| Vote-kick | A few new accounts could kick a regular or staff | A day of membership, staff protected, at least 2 votes |
+| Roles | Bot Manager roles could be handed out automatically | Refused everywhere, at set-up and again when given |
+| Dashboard | Access could be granted by a copied display name | User ID or exact username |
+| Community | Starboard copied hidden messages to a public board | Skipped when more people could read them there |
+| Fun | Alt accounts could win giveaways | Optional minimum membership |
+| Notifications | YouTube redirects weren't checked | Each one is, and titles can't ping |
+| Utility | Tickets, reminders and AI could be flooded | Cooldowns and limits |
+| Music | `/music back` never worked; dashboard changes were overwritten | Both fixed |
+| Deployment | App code was writable by the app; spare privileges | Read-only code, privileges dropped |
+| Backups | Readable by every user on the machine | Readable by you only |
+| CI | Pull requests weren't tested | Tested; only `main` publishes |
+
+## Checks
+
+| Check | Result |
+|---|---|
+| `pytest tests` | 389 passed |
+| `pytest webui/tests` | 932 passed |
+| Offline boot of the real bot | 40/40 cogs loaded, 39 top-level commands |
+| `compileall`, `pyflakes` on the bot, `node --check` | clean |
+| `pip-audit` | 1 finding: CVE-2026-137940 in Pillow, no fixed version yet, in a part the bot doesn't use |
+
+**Not tested:** a live Discord server, real Lavalink playback, OAuth against
+Discord, and running the containers with the reduced privileges. Try an update
+on a test server first, and keep a backup. An audit finds what its author can
+think of; it can't prove that nothing is left.
+
+## Known limits
+
+- Database calls run on the bot's main loop. A long write by the dashboard can
+  pause the bot for a moment.
+- One bot process and one SQLite file: not made for sharding or several copies.
+- The Lavalink YouTube plugin has no checksum, only a pinned commit.
+
+---
+
+# Audit of 2026-11-30
+
+> Kept as a record. It describes the code as it was then: counts, test
+> results and "remaining issues" are from that day. Fixed since: the checksum for
+> `Lavalink.jar`, `!help`, and a bot that hangs without Discord now restarts
+> itself.
 
 Scope: the whole repository at commit `ec1b731` (`main`, clean working tree):
 bot (`bot.py`, `core/`, 37 cogs), music engine (`voicelink/`), dashboard

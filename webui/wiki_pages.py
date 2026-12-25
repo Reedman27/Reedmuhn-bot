@@ -101,7 +101,8 @@ TOPICS = [
                     "Default: the owner, Administrators and anyone with Manage Server get full access.",
                     "Only the owner and the people listed: choose this and add nobody to be the only person who sees "
                     "everything.",
-                    "Full: everything except the Dashboard Access page.",
+                    "Full: everything except editing Dashboard Access, choosing Bot Manager roles and turning on the "
+                    "Channel Feed.",
                     "Staff: a trimmed menu (Dashboard, Search, Moderation, Moderation Queue, Reports, Tickets, "
                     "Modmail, Suggestions, Staff Activity, Quickstart and Wiki). Staff can act on cases, warnings, "
                     "reports and tickets, but cannot change settings.",
@@ -117,6 +118,8 @@ TOPICS = [
                     "keeps its level whatever the person's Discord roles are: remove it from the list to revoke it.",
                     "Moderation actions queued from the dashboard are also checked by the bot against the person's "
                     "own Discord permissions and role position, so dashboard access alone isn't enough to ban someone.",
+                    "Add people by user ID or exact username. Display names aren't accepted, because anyone can copy one.",
+                    "Nobody can clear or rewrite their own warnings and cases, except the owner and Administrators.",
                 ],
             ),
         ],
@@ -133,6 +136,8 @@ TOPICS = [
                     "Most configuration commands accept three kinds of person: an Administrator, someone with the "
                     "command's normal Discord permission (usually Manage Server), or a member holding a Bot Manager "
                     "role. Choose those roles on the Permissions page.",
+                    "Bot Manager and Anti-Nuke moderator roles can't be handed out automatically (reaction roles, "
+                    "autorole, levels and so on).",
                     "Bot Manager roles do not open the dashboard; use Dashboard Access for that. A few commands "
                     "(the /extras admin commands, for example) check the Discord permission only and ignore Bot "
                     "Manager roles.",
@@ -294,8 +299,9 @@ TOPICS = [
                     "Moderator roles can be set on the dashboard: their bans and kicks aren't counted, but their "
                     "deletions still are. Members can also be fully exempted.",
                     "Only the server owner can turn Anti-Nuke off or change who it ignores, so a compromised staff "
-                    "account can't switch it off first.",
-                    "Actions done through Reedmuhn itself (slash commands, the dashboard) are never counted.",
+                    "account can't switch it off first. While it is on, everyone else can only make it stricter.",
+                    "Bans and kicks made through Reedmuhn (slash commands, the dashboard) count too, for the person who "
+                    "asked for them.",
                     "Incidents are listed and optionally reported to a log channel.",
                     "Counters live in memory, so a bot restart resets everyone's count to zero.",
                 ],
@@ -478,6 +484,9 @@ TOPICS = [
                 [
                     "Off until enabled. A vote needs 5 yes votes by default and runs for 600 seconds by default. "
                     "Votes are buttons on a message and survive a bot restart.",
+                    "To start a vote or take part, someone must have been in the server for a day before the vote "
+                    "started. Staff can't be vote-kicked, a vote needs at least 2 yes votes, and each member can "
+                    "start one every 5 minutes.",
                 ],
             ),
         ],
@@ -592,7 +601,8 @@ TOPICS = [
         sections=[
             sec(
                 "Description",
-                ["Staff set a suggestion's status from the Suggestions page, which the Staff view includes."],
+                ["Staff set a suggestion's status from the Suggestions page, which the Staff view includes. A member "
+                 "can send one a minute."],
             ),
         ],
     ),
@@ -639,6 +649,16 @@ TOPICS = [
         "Highlight messages that get enough star reactions.",
         page="starboard",
         commands=("starboard",),
+        sections=[
+            sec(
+                "What isn't copied",
+                [
+                    "A message is skipped when the board would show it to people who can't read it where it was sent: "
+                    "channels hidden from ordinary members, private threads, and age-restricted channels when the "
+                    "board isn't one.",
+                ],
+            ),
+        ],
     ),
     topic(
         "invites", "Invites", "Community",
@@ -739,6 +759,8 @@ TOPICS = [
                 [
                     "A giveaway runs from 1 minute up to 10080 minutes (seven days) with 1 to 20 winners. Members "
                     "enter by reacting. Use giveaway-end, or the Giveaways page, to end one early.",
+                    "min_member_days limits who can win to people who have been in the server that long, which keeps "
+                    "new alt accounts out.",
                 ],
             ),
         ],
@@ -762,12 +784,20 @@ TOPICS = [
                 ["The Music page sets the default volume, DJ role, 24/7 mode and whether the bot joins deafened."],
             ),
             sec(
+                "Direct links",
+                [
+                    "Links to audio files and radio streams are off unless the operator allows them "
+                    "(MUSIC_ALLOW_DIRECT_LINKS), because they could be used to reach the operator's private network. "
+                    "YouTube, SoundCloud and similar links always work.",
+                ],
+            ),
+            sec(
                 "No audio?",
                 [
                     "If the bot joins voice but nothing plays and the Lavalink log mentions 'Sign in to confirm you're "
                     "not a bot', that is YouTube tightening its bot detection, not a ReedMuhn bug. Updating the "
                     "YouTube client list or enabling the plugin's OAuth option in lavalink/application.yml are the "
-                    "usual fixes; see the project README.",
+                    "usual fixes; see docs/MUSIC.md in the project.",
                 ],
             ),
         ],
@@ -784,7 +814,7 @@ TOPICS = [
                 [
                     "A trigger is whatever text you choose, such as !rules. When a message matches it the bot replies "
                     "with your text. Replies never ping anyone, and each member has a 3 second cooldown between "
-                    "triggers.",
+                    "triggers. A server can have up to 200.",
                 ],
             ),
         ],
@@ -801,6 +831,8 @@ TOPICS = [
                     "Durations look like 10m, 2h or 3d. A background loop checks for due events every 30 seconds, "
                     "and unbans, unmutes, nickname reverts, reminders and poll closes all survive a restart. If one "
                     "fails it is retried later instead of being dropped.",
+                    "Each person can have 25 reminders waiting. A reminder is sent as a DM if its channel is gone, or if "
+                    "the person has left the server or is timed out.",
                     "The Scheduled Tasks page can cancel a reminder or revert a temporary nickname right away.",
                 ],
             ),
@@ -818,7 +850,7 @@ TOPICS = [
                     "The Tickets page picks the category tickets are created under and the support role that can "
                     "see them, and whether closing a ticket deletes its channel. In Discord, /ticket setup does the "
                     "same and can create a private category for you. Then /ticket setpanel (or the page) posts the "
-                    "'Open a Ticket' button.",
+                    "'Open a Ticket' button. A member can open one ticket every 2 minutes.",
                 ],
             ),
         ],
@@ -832,7 +864,8 @@ TOPICS = [
         sections=[
             sec(
                 "Description",
-                ["Close the thread from inside its channel. Staff can block a member from opening threads."],
+                ["Close the thread from inside its channel. Staff can block a member, which also stops a conversation "
+                 "that is already open."],
             ),
         ],
         see_also=("tickets",),
@@ -923,7 +956,7 @@ TOPICS = [
             sec(
                 "Limits",
                 bullets=[
-                    "5 questions per member per minute in each server.",
+                    "5 questions per member and 30 per server each minute.",
                     "Prompts up to 4000 characters.",
                     "Channel indexing is opt-in. When it is on, relevant indexed messages are sent to your provider "
                     "as context. /ask only uses channels that everyone who can see its answer can read, and deleted messages"
@@ -940,7 +973,8 @@ TOPICS = [
         sections=[
             sec(
                 "Description",
-                ["Uploads are detected through each channel's RSS feed."],
+                ["Uploads are detected through each channel's RSS feed. Only the role you pick is pinged. A server can "
+                 "watch up to 25 channels."],
             ),
         ],
         see_also=("twitch-feeds",),
@@ -953,7 +987,8 @@ TOPICS = [
         sections=[
             sec(
                 "Twitch",
-                ["Needs TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET in .env. Leave them blank to disable Twitch."],
+                ["Needs TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET in .env. Leave them blank to disable Twitch. A server can "
+                 "follow up to 25 Twitch channels and 25 feeds, and their titles never ping anyone."],
             ),
             sec(
                 "RSS and Atom safety",
@@ -973,12 +1008,14 @@ TOPICS = [
         sections=[
             sec(
                 "Talk",
-                ["Relays a message you write in the dashboard through the bot."],
+                ["Relays a message you write in the dashboard through the bot. You need to be able to see the channel and "
+                 "send messages there in Discord."],
             ),
             sec(
                 "Channel Feed",
                 [
-                    "Mirrors a channel's messages to the dashboard, read-only. Turning it off deletes the stored "
+                    "Mirrors your server's messages, private channels included, to the dashboard, read-only. Only "
+                    "people who can edit Dashboard Access can turn it on. Turning it off deletes the stored "
                     "rows for your server. Stored messages are pruned to a short retention window and a per-channel "
                     "row cap, and the FEED_RETENTION_DAYS setting can expire them sooner.",
                 ],

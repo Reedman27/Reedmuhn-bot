@@ -1,5 +1,79 @@
 # Changelog
 
+## Unreleased - second line-by-line audit (2026-12-25)
+
+Every file was read again line by line, then the fixes were audited. Nothing
+needs to be changed by hand when updating.
+
+Security and privacy
+- **Mass bans through the bot now trip Anti-Nuke.** Discord's audit log names
+  the bot for bans and kicks made with its commands or the dashboard, so a
+  stolen staff account could use them without being counted.
+- **While Anti-Nuke is on, only the server owner can loosen it.** Others with
+  Full access can only make it stricter; raising the limits was as good as
+  switching it off.
+- **Bot Manager and Anti-Nuke moderator roles can't be given out
+  automatically** by reaction roles, autorole, verification, levels, invites or
+  sticky roles. They have no Discord permissions, so the old check missed them.
+- **Nobody can clear or rewrite their own warnings and cases**, or decide their
+  own AutoMod review, except the owner and Administrators. In Discord that also
+  covers people ranked above you.
+- **Dashboard Access no longer accepts display names.** Anyone could copy
+  someone's. Use the user ID or exact username.
+- **Talk needs your own permission** to see and write in the channel, and purge
+  needs you to see it. Only people who can edit Dashboard Access can turn on
+  the Channel Feed, which includes private channels.
+- **The starboard no longer copies messages from hidden channels**, private
+  threads or age-restricted channels to a board more people can read.
+- YouTube links can't redirect the bot to another site or a private address.
+- YouTube, Twitch and RSS titles can't ping anyone; YouTube only pings the role
+  you picked.
+- Access checks on the dashboard use the page that was really opened, not an
+  address built from a header the visitor controls. This wasn't exploitable
+  with the installed version of Starlette.
+- An empty or cut-off `webui_secret_key` is replaced instead of being used.
+- **Containers have fewer privileges**: no process can gain new ones, the bot
+  and dashboard drop those they don't use, and can't change their own code.
+- Database backups can only be read by you.
+- A server can have at most 200 custom commands, 100 rules, 50 snapshots, and
+  25 each of YouTube, Twitch and RSS watches. Existing ones are kept.
+
+Moderation
+- **Vote-kick is harder to abuse.** Starting and voting need a day in the
+  server, staff can't be targets, at least 2 votes are needed, and each member
+  can start one every 5 minutes.
+- AutoMod also checks edits to messages too old to be in the bot's memory.
+- Blocking someone from modmail also stops a conversation that's already open.
+- Records show who really resolved a report, set a suggestion's status, made a
+  snapshot or used mass timeout, instead of "dashboard".
+
+Music
+- **`/music back` works.** It failed every time.
+- **`/music connect` joins the channel you pick** instead of the one you're in.
+- **Settings changed on the dashboard are no longer undone** when someone uses
+  `/music autoplay`.
+- Skip and back move on when a track is set to repeat.
+- Song names with a colon (`Re:Zero opening`) are searched for.
+- `90` is accepted as a time, and means 90 seconds.
+- Pause votes show their text, buttons say when something went wrong, and
+  errors no longer show internal addresses.
+- Lookups have a 3 second cooldown per member.
+
+Other features
+- `/extras giveaway` has `min_member_days`: only people who have been in the
+  server that long can win.
+- Reminders of people who left or are timed out are sent to their DMs instead
+  of the channel. Each person can have 25 waiting.
+- Short cooldowns on opening tickets (2 minutes), suggestions (1 minute),
+  reports and polls (30 seconds), and 30 AI questions per server each minute.
+- Temporary voice channel names are checked against AutoMod's word list.
+- Approving a suggestion no longer disables the buttons of the others.
+- A number that's too large gives a clear error instead of a server error.
+
+For developers
+- discord.py 2.5 or newer is required. The images already have it.
+- Pull requests are tested by GitHub Actions; nothing is published from them.
+
 ## Unreleased - full audit: moderation, setup and everyday bugs (2026-12-24)
 
 New

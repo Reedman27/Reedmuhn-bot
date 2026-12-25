@@ -79,12 +79,14 @@ container is started with the `music` profile (see `DEPLOYMENT.md`).
 | `MUSIC_MAX_PLAYLISTS` | `10` | Max saved playlists per user. |
 | `MUSIC_MAX_TRACKS` | `500` | Max tracks per saved playlist. |
 | `MUSIC_INACTIVE_CLEANUP` | `600` | Seconds an idle player waits before leaving voice. |
-| `MUSIC_ALLOW_DIRECT_LINKS` | `false` | Lets `/music play` open a direct link to any audio file or radio stream. Off by default: any member could use it to make Lavalink open addresses on your private network. YouTube, SoundCloud, Bandcamp, Twitch and Vimeo links work either way. |
+| `MUSIC_ALLOW_DIRECT_LINKS` | `false` | Lets `/music play` open a direct link to any audio file or radio stream. Off by default: any member could use it to make Lavalink open addresses on your private network. YouTube, SoundCloud, Bandcamp, Twitch and Vimeo links work either way. Compose passes it to Lavalink as `LAVALINK_SERVER_SOURCES_HTTP`; with quadlets, set that variable on the Lavalink unit yourself. |
+| `YOUTUBE_REFRESH_TOKEN` | *(blank)* | Saved YouTube sign-in for Lavalink ([docs/MUSIC.md](docs/MUSIC.md)). Also uncomment the matching line in `docker-compose.yml`. |
 | `LAVALINK_IMAGE` | `docker.io/reedman27/reedmuhn-bot:lavalink` | Lavalink image to pull. |
 
 YouTube playback depends on Lavalink's `youtube-source` plugin, configured in
-`lavalink/application.yml` (baked into the image). See the README's
-"Troubleshooting: no audio" section for the OAuth `refreshToken` setup.
+`lavalink/application.yml` (baked into the image). See
+[docs/MUSIC.md](docs/MUSIC.md#troubleshooting-no-audio--sign-in-to-confirm-youre-not-a-bot)
+for the sign-in (`refreshToken`) setup.
 
 ## 5. Integrations (optional)
 
@@ -108,6 +110,7 @@ base URL, model and key on the dashboard's **AI** page (stored in SQLite).
 | `DB_PATH` | `/app/data/bot.db` | SQLite database (host: `./data/bot.db`). |
 | `REDIS_URL` | `redis://redis:6379/0` | Internal Redis. |
 | `LAVALINK_SERVER_PASSWORD` | = `LAVALINK_PASSWORD` | Passed to the Lavalink container. |
+| `LAVALINK_SERVER_SOURCES_HTTP` | = `MUSIC_ALLOW_DIRECT_LINKS` | Passed to the Lavalink container. |
 | `HEARTBEAT_FILE` | `/tmp/reedmuhn-heartbeat` | Written by the bot for its healthcheck. |
 
 When running **without containers** (development), set `DB_PATH=data/bot.db`
@@ -119,7 +122,7 @@ reads `.env` from the current folder automatically.
 | Path | Created by | Contents | Back up? |
 |---|---|---|---|
 | `data/bot.db` (+ `-wal`, `-shm`) | bot & webui | **All settings and records** (warnings, cases, tickets, economy, music playlists...). | **Yes - this is the important one.** Use `scripts/backup-db.sh`. |
-| `data/webui_secret_key` | webui | Signs login cookies. Created automatically. Losing it just logs everyone out. | Optional. Keep private. |
+| `data/webui_secret_key` | webui | Signs login cookies. Created automatically. Losing it just logs everyone out; an empty or cut-off file is replaced. | Optional. Keep private. |
 | `data/logs/` | bot | `system.log`, `errors.log` (rotated, secrets redacted). | No. |
 | `data/redis/` | redis | Cooldowns / rate limits. Safe to lose. | No. |
 | `data/lavalink-plugins/` | lavalink | Downloaded plugin jars. Re-downloaded if missing. | No. |

@@ -1,7 +1,7 @@
 # Third-Party Notices
 
 Reedmuhn itself is licensed under the GNU AGPL v3 or later (see `LICENSE`).
-The third-party components below are under permissive MIT licenses, which are
+The third-party components below are under permissive licenses, which are
 compatible with the AGPL: they keep their original copyright notices and
 license text, and the combined work is distributed under the AGPL.
 
@@ -19,6 +19,24 @@ Vocard's document persistence layer with SQLite in `voicelink/sqlite_db.py`.
 The `/music` commands are exposed as ReedMuhn's single `music` application
 command group so the bot stays under Discord's top-level command limit.
 
+
+## MusixMatch lyrics client
+
+The `musixmatch` lyrics provider in `voicelink/lyrics.py` is derived from
+**musicxmatch-api**, copyright (c) 2025 Strvm.
+
+- Project: https://github.com/Strvm/musicxmatch-api
+- License: MIT (full text kept above the class in that file)
+
+## DejaVu fonts
+
+`core/assets/DejaVuSans.ttf` and `DejaVuSans-Bold.ttf` draw the welcome cards.
+
+- Project: https://dejavu-fonts.github.io
+- License: Bitstream Vera / Arev font licenses, with DejaVu's changes in the
+  public domain (https://dejavu-fonts.github.io/License.html)
+
+## Lavalink
 
 The music feature uses a separate **Lavalink** server for audio processing.
 

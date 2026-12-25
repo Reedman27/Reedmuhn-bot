@@ -19,7 +19,7 @@ of the components is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
                           │ (outbound only)
    ┌──────────────────────┴───────┐        ┌───────────────────────┐
    │ mybot  (bot.py, discord.py)  │◀──────▶│ mybot-lavalink :2333  │  music profile only
-   │  • 37 feature cogs           │  ws    │  (Java 21, Lavalink 4)│  internal network
+   │  • 40 feature cogs           │  ws    │  (Java 21, Lavalink 4)│  internal network
    │  • scheduler, queue workers  │        └───────────────────────┘
    └──────┬───────────────▲───────┘
           │ SQLite (WAL)  │ Redis pub/sub "webui:wake" + cooldowns
@@ -46,6 +46,9 @@ of the components is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
   doesn't matter.
 * Only the dashboard is published to the host. Redis and Lavalink are on the
   internal compose network only.
+* **Containers have few privileges.** No process can gain new ones, the bot
+  and dashboard run as an ordinary user, and their code is read-only to that
+  user; only `data/` is writable.
 
 ## 2. First deployment
 
@@ -126,11 +129,26 @@ these, or a crash or a watchdog exit leaves it stopped:
 [Container]
 # Podman 4.7+: kill the container when its healthcheck fails, so Restart= below brings it back.
 HealthOnFailure=kill
+# Same hardening as docker-compose.yml.
+NoNewPrivileges=true
 
 [Service]
 Restart=always
 RestartSec=10
 ```
+
+For the bot and dashboard units (not Redis or Lavalink) also drop the
+privileges they don't use, under `[Container]`:
+
+```ini
+DropCapability=all
+AddCapability=CHOWN DAC_OVERRIDE FOWNER SETGID SETUID
+```
+
+A quadlet doesn't read `docker-compose.yml`, so settings that compose passes
+on have to be written in the unit. For example, `MUSIC_ALLOW_DIRECT_LINKS`
+does nothing there; put `Environment=LAVALINK_SERVER_SOURCES_HTTP=true` in the
+Lavalink unit instead (see [CONFIGURATION.md](CONFIGURATION.md)).
 
 Then `systemctl --user daemon-reload` and restart the units.
 
@@ -221,6 +239,10 @@ With Docker, run the script as `CONTAINER_ENGINE=docker sh scripts/backup-db.sh`
 (and use `ExecStart=/usr/bin/env CONTAINER_ENGINE=docker /bin/sh scripts/backup-db.sh`
 in the timer, or a cron job).
 
+A backup contains everything the database does, including sign-in tokens,
+modmail and AI keys, so the script makes the file readable by you only. Treat
+it like a password.
+
 Copy `backups/` off the machine occasionally (USB disk, another host).
 Also keep a private copy of your `.env`.
 
@@ -228,8 +250,8 @@ Also keep a private copy of your `.env`.
 
 ```bash
 cd ~/Reedmuhn-bot
+sh scripts/backup-db.sh || true     # safety copy of the current state (needs the bot to be running)
 podman-compose --profile music stop
-sh scripts/backup-db.sh || true     # safety copy of the current state, if the bot still runs
 podman unshare sh -c 'cp backups/bot-YYYYmmdd-HHMMSS.db data/bot.db && rm -f data/bot.db-wal data/bot.db-shm'
 podman-compose --profile music up -d
 ```
@@ -263,15 +285,16 @@ handles SIGTERM itself. SQLite in WAL mode is crash-safe even on a hard kill.
 | Area | Status |
 |---|---|
 | Container config, restart policy, persistent volume | ✅ Ready |
-| Graceful shutdown | ✅ Fixed in this audit (previously SIGKILLed after timeout) |
+| Graceful shutdown | ✅ Cleans up on SIGTERM within the 30 s grace period |
 | Healthchecks | ✅ All four services (bot = Discord heartbeat, webui = `/healthz`, redis = `PING`, lavalink = port) |
-| Podman compatibility | ✅ Fixed (fully-qualified image names); SELinux labels (`:z`/`:Z`) present |
+| Podman compatibility | ✅ Fully-qualified image names; SELinux labels (`:z`/`:Z`) present |
+| Container privileges | ✅ `no-new-privileges` everywhere; bot and dashboard drop all capabilities except those needed to start as an ordinary user |
 | Secrets handling | ✅ `.env` only, never baked into images, redacted from logs |
 | Backups | ✅ Script + timer above (manual setup) |
 | Dashboard auth | ✅ Discord OAuth, CSRF, per-server permission re-checks |
 | Single-host design | ⚠️ One bot process, one SQLite file. Fine for a hobby/community bot on one machine; not designed for sharding or multiple replicas. |
 | Unhealthy → restart | ✅ The bot restarts itself: a watchdog exits the process after 15 minutes without Discord (`WATCHDOG_TIMEOUT_SECONDS`), even if it is frozen, and the restart policy starts a new one. Crashed background loops are restarted within 30 s. Quadlets also need `Restart=always` and `HealthOnFailure=kill` (section 3). |
-| Live Discord / Lavalink testing | ⚠️ Not performed in this audit (no credentials or Lavalink available). See `AUDIT.md`. |
+| Live Discord / Lavalink testing | ⚠️ Not performed in the audits (no credentials or Lavalink available). See `AUDIT.md`. |
 | Lavalink image download | ✅ The build checks `Lavalink.jar` against a SHA-256 in `lavalink/Dockerfile`. The YouTube plugin, which Lavalink downloads itself at start, is pinned to a commit but has no checksum. |
 
 Verdict: **ready for a self-hosted single-server deployment** once you have

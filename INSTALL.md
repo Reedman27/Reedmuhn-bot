@@ -191,7 +191,7 @@ ENGINE ps                  # mybot, mybot-webui, mybot-redis "Up" - "(healthy)" 
 ENGINE logs -f mybot       # Ctrl+C stops watching; the bot keeps running
 ```
 
-Good signs in the bot log: `Cogs: 37 loaded` (or `36 loaded, 1 disabled`
+Good signs in the bot log: `Cogs: 40 loaded` (or `39 loaded, 1 disabled`
 without music), `Synced ... commands`, `Logged in as ...`.
 
 | Check | Command | Expected |
@@ -200,6 +200,7 @@ without music), `Synced ... commands`, `Logged in as ...`.
 | Redis | `ENGINE exec mybot-redis redis-cli ping` | `PONG` |
 | Dashboard | `curl -s http://127.0.0.1:8490/healthz` | `ok` |
 | Discord | type `/ping` in your server | the bot answers |
+| Permissions and settings | run `/setup` in your server | a list of what's missing and what to turn on next |
 
 Open `http://YOUR-SERVER-IP:8490`, click **Continue with Discord**, and pick
 your server. Can't reach it from another computer? Open port 8490 in the

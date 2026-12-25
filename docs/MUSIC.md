@@ -17,7 +17,9 @@ container is started with the `music` compose profile - see
 
 Playback controls follow a DJ policy: the DJ role, configured bot-access users
 and people with Manage Server can always use them; other listeners vote
-(pause, resume, skip, back, shuffle, leave) or are refused.
+(pause, resume, skip one track, go back one track, shuffle, leave) or are
+refused. Lookups (play, search, lyrics, playlists) have a 3 second cooldown per
+member, because they all come from the bot's one address.
 
 ## Configuration
 
@@ -30,6 +32,7 @@ variables in `.env`:
 | `LAVALINK_PASSWORD` | *(blank = music off)* | Shared secret with the Lavalink container. |
 | `LAVALINK_HOST` | `lavalink` | Lavalink hostname (the compose service name). |
 | `LAVALINK_PORT` | `2333` | Lavalink REST/WebSocket port. |
+| `LAVALINK_SECURE` | `0` | `1` for an external node behind TLS. |
 | `MUSIC_SEARCH_PLATFORM` | `youtube` | Source for plain-text searches. |
 | `MUSIC_LYRICS_PLATFORM` | `lrclib` | Lyrics provider. |
 | `MUSIC_MAX_QUEUE` | `1000` | Max tracks per server queue. |
@@ -43,6 +46,9 @@ Full details: [`CONFIGURATION.md`](../CONFIGURATION.md#4-music--lavalink-optiona
 Self-deafen is **off by default** and toggled per server on the Music page. A
 background loop re-applies the saved setting every 30 seconds, so it corrects
 itself if something else changes the bot's voice state.
+
+With quadlets, direct links need `Environment=LAVALINK_SERVER_SOURCES_HTTP=true`
+in the Lavalink unit; `MUSIC_ALLOW_DIRECT_LINKS` is only read by compose.
 
 ## Troubleshooting: no audio / "Sign in to confirm you're not a bot"
 

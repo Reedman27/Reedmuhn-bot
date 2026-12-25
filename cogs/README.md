@@ -6,7 +6,7 @@ Each folder is one area of the bot. Every `.py` file with an `async def setup(bo
 |---|---|
 | `moderation/` | moderation, automod, antinuke, raiddetection, emergency, cases, rules, reports, votekick, verification, modmail, logging_cog |
 | `community/` | welcome, birthdays, counting, reactionroles, stickyroles, starboard, suggestions, invites |
-| `utility/` | customcommands, reminders, tempvoice, tickets, userinfo, serverinfo, say, ping, ai |
+| `utility/` | setup, help, source, customcommands, reminders, tempvoice, tickets, userinfo, serverinfo, say, ping, ai |
 | `fun/` | fun, polls, extras (XP, economy, giveaways, counters, Twitch/RSS) |
 | `music/` | music |
 | `notifications/` | youtube |

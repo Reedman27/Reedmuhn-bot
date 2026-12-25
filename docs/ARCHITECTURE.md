@@ -16,7 +16,7 @@ flowchart LR
 
     subgraph stack ["Reedmuhn containers (docker-compose.yml)"]
         webui["<b>webui</b> - mybot-webui<br/>FastAPI + Jinja2 dashboard<br/>port 8080, published as 8490"]
-        bot["<b>discord-bot</b> - mybot<br/>discord.py, 39 cogs,<br/>scheduler + queue workers"]
+        bot["<b>discord-bot</b> - mybot<br/>discord.py, 40 cogs,<br/>scheduler + queue workers"]
         redis[("<b>redis</b> - mybot-redis<br/>cooldowns, rate limits,<br/>webui:wake pub/sub")]
         lavalink["<b>lavalink</b> - mybot-lavalink<br/>Lavalink 4 / Java 21<br/>(optional, music profile)"]
         db[("./data/bot.db<br/>SQLite, WAL mode")]
@@ -47,15 +47,16 @@ reads and writes the shared SQLite database:
    ticket close...) -> the dashboard inserts a row into a queue table and
    publishes a small `webui:wake` message on Redis.
 3. The bot's worker for that queue wakes up (instantly via Redis, or within
-   about 2 seconds by polling if Redis is unavailable), performs the action
-   through Discord, and writes the result back.
+   about 2 seconds by polling if Redis is unavailable), checks that the
+   person who asked may still do it in Discord, performs the action, and writes
+   the result back.
 
 The only Discord calls the dashboard makes are OAuth2 sign-in calls on behalf
 of the signed-in user - see [`AUTHENTICATION.md`](AUTHENTICATION.md).
 
 ### Discord bot (`bot.py`, `core/`, `cogs/`)
 
-* discord.py with slash commands only (36 top-level commands, ~200 including
+* discord.py with slash commands only (39 top-level commands, ~200 including
   subcommands). Required gateway intents: members, presences, message
   content, moderation, invites.
 * Features are **cogs** in `cogs/<area>/<feature>.py`, discovered
@@ -89,7 +90,8 @@ of the signed-in user - see [`AUTHENTICATION.md`](AUTHENTICATION.md).
 
 Optional accelerator, never the source of truth:
 
-* short cooldowns and rate limits (XP gain, economy commands),
+* short cooldowns and rate limits (XP gain, economy, tickets, reports,
+  suggestions, polls, vote-kicks, music lookups),
 * the `webui:wake` pub/sub channel described above.
 
 If Redis is missing or down, cooldowns fall back to process memory (reset on
@@ -101,7 +103,7 @@ when it returns. It is reachable only inside the compose network.
 Music only. The bot sends play/queue commands to Lavalink over REST and a
 WebSocket (authenticated with `LAVALINK_PASSWORD`); Lavalink fetches the audio
 (YouTube via the `youtube-source` plugin, SoundCloud, Bandcamp, Twitch, Vimeo,
-HTTP) and streams it to Discord's voice servers. Reachable only inside the
+and direct links if you allow them) and streams it to Discord's voice servers. Reachable only inside the
 compose network. See [`MUSIC.md`](MUSIC.md).
 
 ### Other outbound connections (bot only, when the feature is enabled)
@@ -115,7 +117,9 @@ AI URLs are restricted to public internet addresses.
 ```
 bot.py              bot entry point
 core/               shared code: db/ (SQLite layer), scheduler, framework (cog loader),
-                    redis_client, safe_feed, automod_checks, utils, welcome_card
+                    requester (who asked, and may they?), roles (which roles may be
+                    given out), redis_client, safe_feed, automod_checks, purge,
+                    utils, welcome_card
 cogs/               bot features, one folder per area
 webui/              dashboard: main.py, routes/, templates/, static/, tests/
 voicelink/          music engine (derived from Vocard, MIT; keeps its own notice)

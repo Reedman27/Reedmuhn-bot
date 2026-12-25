@@ -16,7 +16,8 @@ The `dashboard-*` images were captured (2026-11-30, 1440x900, default
 Catppuccin Mocha theme) from an unmodified local Reedmuhn instance whose
 database was filled with an **invented demo server** ("Reedmuhn Demo",
 made-up channels, roles and members). They show the real interface but no
-real server or user data.
+real server or user data. Pages added or changed since then (such as the setup
+checklist) can look a little different.
 
 The "Owner:" line on the three Overview screenshots was edited afterwards
 to read Reedman27, the project's public name.

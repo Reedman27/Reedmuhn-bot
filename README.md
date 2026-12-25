@@ -76,7 +76,7 @@ normal Discord slash commands and doesn't need the dashboard at all.
 - Warnings, timeouts, kicks, bans, tempbans, mutes, purges
 - Numbered cases with private staff notes and member history
 - AutoMod (spam, mentions, caps, invites, banned words, GIFs) with escalation tiers
-- Raid detection, anti-nuke protection, emergency lockdown tools
+- Raid detection, anti-nuke protection (also counts bans made through the bot), emergency lockdown tools
 - Verification gate, reports, modmail, vote-kick
 - Detailed server activity logging into private log channels
 
@@ -251,7 +251,7 @@ looks like.
 
 ## Project status
 
-Reedmuhn is actively developed and changes often. The test suite (about 1,200
+Reedmuhn is actively developed and changes often. The test suite (about 1,300
 tests) runs before every image is published, and the latest engineering audit
 is in [AUDIT.md](AUDIT.md). It hasn't been through formal production testing
 against every Discord edge case. Back up your `data/` folder before updating

@@ -107,6 +107,8 @@ Full suites: bot `pytest tests` 190 passed; dashboard `pytest webui/tests`
   arbitrary neighbours is exactly what caused this bug.
 - Endings outside the short list (`-ish`, `-ness`) need `*` or an explicit
   entry.
-- Edited messages are not re-checked by AutoMod (pre-existing; feature gap).
+- ~~Edited messages are not re-checked by AutoMod.~~ They are since
+  2026-12-24, and since 2026-12-25 also when the message is too old to be in
+  the bot's memory.
 - Banned phrases can't contain commas (list is stored comma-separated).
 - Not tested against live Discord (no bot token in the audit environment).

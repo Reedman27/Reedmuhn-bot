@@ -41,8 +41,9 @@ Run the two test suites **separately** (they share some file names):
 ```
 
 The tests need no Discord account, Redis or Lavalink. CI runs the same suites
-plus a compile check and `node --check` on the dashboard JavaScript, and only
-publishes images when all of it passes.
+plus a compile check and `node --check` on the dashboard JavaScript, for pull
+requests too. Images are only published from `main`, and only when all of it
+passes.
 
 To run the real thing locally, use the compose setup from
 [INSTALL.md](INSTALL.md) with a separate test bot application and a test
@@ -63,6 +64,15 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
   `webui/templates/`. Every guild route must start with
   `if (r := await require_auth(request)): return r`. A test enforces this.
   The dashboard has no Discord connection: queue work for the bot in SQLite.
+- **A `core/` module the dashboard imports** must also be copied in
+  `webui/Dockerfile`. A test rebuilds the image's file layout to check.
+- **Anything a member can trigger that posts, pings or creates something**
+  needs a cooldown (`on_cooldown` in `core/utils.py`), and text from outside
+  must be sent with `allowed_mentions=discord.AllowedMentions.none()`.
+- **Giving out a role automatically** goes through `core/roles.py`
+  (`auto_grant_problem(role, bot_member, db)`), at set-up and again each time.
+- **Work queued from the dashboard** stores who asked, and the bot checks that
+  person with `core/requester.py` before acting.
 - **Slash commands**: Discord allows 100 top-level commands; group related
   commands in an `app_commands.Group`. After changing commands, run
   `python scripts/gen_help_commands.py` to refresh the dashboard's command

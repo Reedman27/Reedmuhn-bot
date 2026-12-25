@@ -126,8 +126,8 @@ class AntiNuke(commands.Cog):
         return action_key in MEMBER_ACTIONS and self._has_mod_role(guild, actor_id)
 
     async def record_staff_action(self, guild: discord.Guild, actor_id: int, action_key: str) -> None:
-        """Count a ban or kick someone made *through* Reedmuhn's
-        dashboard. Discord's audit log names the bot for those, so without
+        """Count a ban or kick someone made *through* Reedmuhn (slash command
+        or dashboard). Discord's audit log names the bot for those, so without
         this a stolen staff account could mass-ban through the bot unnoticed."""
         cfg = self.bot.db.get_antinuke_config(guild.id)
         if not cfg["enabled"] or action_key not in cfg["watched_actions"] or self._ignored(guild, actor_id, action_key):

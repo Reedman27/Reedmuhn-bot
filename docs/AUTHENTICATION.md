@@ -49,6 +49,17 @@ Search, Moderation, Moderation Queue, Reports, Tickets, Modmail, Suggestions,
 Staff Activity and the Wiki, with moderation actions (warnings, cases, mod
 actions, reports, tickets) but no settings pages.
 
+**Full** access doesn't cover everything. Some things stay with the people who
+can edit the access list: choosing Bot Manager roles and turning on the Channel
+Feed. Only the server owner can turn Anti-Nuke off, exempt someone from it, or
+make it less strict while it's on. Nobody can clear or rewrite their own
+warnings and cases, except the owner and Administrators. Moderation actions,
+Talk messages and emergency buttons also need the matching permission in
+Discord, whatever your dashboard access.
+
+To add someone to the access list, use their user ID or exact username. Display
+names aren't accepted, because anyone can copy one.
+
 Permissions are checked again on **every page and every action**, against your
 live Discord server list (cached for 60 seconds). Typing another server's ID
 into the address bar doesn't get around it. If you lose Manage Server in

@@ -2,7 +2,7 @@
 
 This is a code-level review of the project as it stands, kept as one document
 instead of a pile of dated audit files. It is not a substitute for a
-production penetration test, and nothing here has been run against a live
+production penetration test, and nothing here has been tested against a live
 Discord connection — see "Not run against live Discord" at the bottom.
 
 ## Authentication model
@@ -23,6 +23,29 @@ credentials and does not use it.
 
 ## In place today
 
+- Actions queued from the dashboard carry who asked. Before acting, the bot
+  checks that person's current Discord permissions and role position
+  (`core/requester.py`), so dashboard access alone can't ban, purge, post or
+  lock channels.
+- Roles that are given out automatically are checked at set-up and again every
+  time (`core/roles.py`): no moderation or admin permissions, no Bot Manager or
+  Anti-Nuke moderator roles, nothing above the person who set it up.
+- Anti-Nuke can only be turned off, exempted from or loosened by the server
+  owner. Bans and kicks made through the bot count for the person who asked.
+- Only people who can edit Dashboard Access can choose Bot Manager roles or
+  turn on the Channel Feed. Nobody but the owner and Administrators can clear
+  or rewrite their own moderation record.
+- The bot never pings `@everyone` or roles by default (`allowed_mentions` on the
+  client); a feature that pings names exactly what it may ping.
+- Things members can trigger that post, ping or create something have
+  cooldowns, and each server has limits on stored items, so one server can't
+  slow the bot down for the others.
+- AI base URLs are restricted like feed URLs, and a saved AI key is only sent
+  to the address it was saved for. YouTube pages are fetched with every
+  redirect checked. Lavalink doesn't open direct links unless
+  `MUSIC_ALLOW_DIRECT_LINKS=true`.
+- Containers run with `no-new-privileges`; the bot and dashboard drop unused
+  capabilities, run as an unprivileged user and can't write to their own code.
 - OAuth authorization-code flow, random session-bound `state`, server-side
   token storage, refresh-token rotation (serialised per session — Discord
   rotates refresh tokens, so two concurrent refreshes would otherwise kill the
@@ -82,6 +105,13 @@ credentials and does not use it.
 - Deleting Channel Feed rows is an application/database delete — it does not
   promise forensic erasure from SQLite free pages, WAL files, or backups.
   Protect the data directory and backups accordingly.
+- AI keys and modmail are stored unencrypted in the same database, for the
+  same reason. `scripts/backup-db.sh` makes backups readable by you only.
+- The people running an instance can read everything the bot stores for every
+  server on it. Host your own copy if that matters to you.
+- The Lavalink YouTube plugin is pinned to a commit but has no checksum.
+- `pip-audit` reports CVE-2026-137940 in Pillow, with no fixed version yet
+  (checked 2026-12-25). It's in a part of Pillow the bot doesn't use.
 - Dashboard port 8490 binds all interfaces by default; set
   `WEBUI_BIND_ADDRESS` to restrict it to loopback or a chosen LAN/VPN
   address.
@@ -101,6 +131,27 @@ here is fixed in the current tree, whatever an older snapshot said.
 
 | Date found | Severity | What was wrong | Fix | Where |
 |---|---|---|---|---|
+| 2026-12-25 | High | Bans and kicks made through the bot weren't counted by Anti-Nuke, because the audit log names the bot. A stolen staff account could mass-ban unnoticed. | Counted for the person who asked. | `cogs/moderation/antinuke.py`, `cogs/dashboard/dashboardmoderation.py` |
+| 2026-12-25 | Medium | Anyone with Full access could raise Anti-Nuke's limits until it was useless. | While it's on, only the owner can loosen it. | `webui/routes/moderation.py` |
+| 2026-12-25 | Medium | Reaction roles, autorole and rewards could hand out Bot Manager or Anti-Nuke moderator roles, which pass the bot's own permission checks. | Refused at set-up and when giving the role. | `core/roles.py` |
+| 2026-12-25 | Medium | Dashboard Access could be granted by display name, which anyone can copy. | User ID or exact username only. | `core/db/dashboard.py` |
+| 2026-12-25 | Medium | The starboard copied messages from hidden and private channels to a public board. | Skipped when more people could read it there. | `cogs/community/starboard.py` |
+| 2026-12-25 | Medium | Talk could post in, and purge could empty, channels the person can't use in Discord; Full access could turn on the Channel Feed, private channels included. | The person's channel permissions are checked; the feed needs the right to edit Dashboard Access. | `cogs/dashboard/`, `webui/routes/dashboard.py` |
+| 2026-12-25 | Medium | A few new accounts could vote-kick anyone below the starter, staff included. | One day of membership, staff protected, at least 2 votes. | `cogs/moderation/votekick.py` |
+| 2026-12-25 | Low | Moderators could clear their own warnings and cases or decide their own AutoMod review. | Refused, except for the owner and Administrators. | `core/utils.py`, `webui/routes/moderation.py` |
+| 2026-12-25 | Low | Channel pages for YouTube were fetched with redirects followed anywhere. | Every redirect is checked; 8 MiB cap. | `cogs/notifications/youtube.py` |
+| 2026-12-25 | Low | A YouTube title could ping any mentionable role. | Only the chosen role. | `cogs/notifications/youtube.py` |
+| 2026-12-25 | Low | An empty `webui_secret_key` file was used to sign sessions. | Replaced when shorter than 32 characters. | `webui/main.py` |
+| 2026-12-25 | Low | Music error messages could show internal addresses; database backups were readable by other users of the machine. | Generic text; backups are private. | `cogs/music/music.py`, `scripts/backup-db.sh` |
+| 2026-12-25 | — (hardening) | Access checks used an address rebuilt from the `Host` header. Not exploitable with the installed Starlette. | They use the routed path. | `webui/main.py` |
+| 2026-12-24 | High | `/ask` searched every indexed channel, private ones included, for anyone. | Only channels everyone who sees the answer can read. | `cogs/utility/ai.py` |
+| 2026-12-24 | High | Any member could make Lavalink open private network addresses with a direct link. | Direct links are off by default. | `lavalink/application.yml` |
+| 2026-12-24 | Medium | Look-alike digits in an AI or feed address got past the private-network check. | Checked as it's really used, and again when connecting. | `core/safe_feed.py`, `cogs/utility/ai.py` |
+| 2026-12-24 | Medium | Emergency buttons and "Unban now" didn't check the Discord permissions of whoever clicked. | Checked like other moderation buttons. | `cogs/moderation/emergency.py`, `webui/routes/moderation.py` |
+| 2026-12-24 | Medium | Full access was enough to choose Bot Manager roles and so pass the moderation checks. | Needs the right to edit Dashboard Access. | `webui/routes/utility.py` |
+| 2026-12-24 | Medium | Changing the AI address sent the saved key to the new one. | The key is removed. | `webui/routes/utility.py` |
+| 2026-12-21 | Medium | Level and invite rewards could be a role with moderation or admin permissions. | Refused at set-up and when giving the role. | `core/roles.py` |
+| 2026-12-21 | Low | Feed titles and member text could ping `@everyone` or roles. | Off by default for every message. | `bot.py` |
 | 2026-11-30 | Medium | **SSRF via the AI integration.** The AI page lets each server's admins set an OpenAI-compatible base URL, and anyone can invite the bot - so any server admin could make the bot POST to `http://redis:6379`, `http://lavalink:2333`, the host's LAN, or cloud metadata addresses. RSS feeds were already protected; AI requests were not. | AI requests now go through the same `PublicOnlyResolver` as feeds, literal private IPs / `localhost` / single-label hosts / embedded credentials / non-http(s) schemes are rejected, and redirects are not followed. Operators running a LAN model (e.g. Ollama) opt in with `AI_ALLOW_PRIVATE_URLS=1`. Tests in `tests/test_audit_fixes.py`. | `cogs/utility/ai.py` |
 | 2026-11-30 | Per advisory | `dnspython` 2.6.1 had two newer advisories (fix in 2.9.x). | Removed: nothing imports it. `psutil`, `humanize` and `validators` were unused too and were removed. | `requirements.txt` |
 | 2026-11-06 | High | Music embed templates ran `eval()` with track titles spliced into the expression text. A crafted song title (e.g. containing a quote) could break out and run code — the empty `__builtins__` used was not a sandbox. | Replaced with `safe_condition()`: AST-validated, comparisons/`and`/`or`/`not` only; values passed as data. Attack-payload tests in `tests/test_placeholders.py`. | `voicelink/placeholders.py` |
@@ -146,6 +197,9 @@ with a server that matters to you.
 
 ## Reporting something
 
-This is a personal/small-scale project without a formal disclosure program.
-If you find something, open an issue describing it (skip exploit payloads in
-a public issue if it's serious) or reach the maintainer directly.
+Please don't describe a vulnerability in a public issue. Report it privately:
+[open a private security report](https://github.com/Reedman27/Reedmuhn-bot/security/advisories/new)
+(repository page → **Security** → **Report a vulnerability**).
+
+This is a personal project maintained in spare time, without a formal
+disclosure program or bounty, so a reply can take a while.
