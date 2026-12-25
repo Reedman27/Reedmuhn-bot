@@ -15,6 +15,8 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from core import scheduler
+from core.utils import on_cooldown
+
 logger = logging.getLogger("polls")
 
 MAX_OPTIONS = 5
@@ -144,6 +146,8 @@ class Polls(commands.Cog, name="Polls"):
         if len(options) < MIN_OPTIONS:
             await interaction.response.send_message("Give at least 2 options.", ephemeral=True)
             return
+        if await on_cooldown(self.bot, interaction, "poll", 30):
+            return
 
         ends_at = int(time.time()) + duration_minutes * 60 if duration_minutes > 0 else None
         poll_id = self.bot.db.create_poll(interaction.guild.id, interaction.channel_id, question, options, interaction.user.id, ends_at)
@@ -204,8 +208,8 @@ class Polls(commands.Cog, name="Polls"):
         channel = guild.get_channel(poll["channel_id"])
         if channel is None:
             try:
-                channel = await self.bot.fetch_channel(poll["channel_id"])
-            except discord.NotFound:
+                channel = await guild.fetch_channel(poll["channel_id"])
+            except (discord.NotFound, discord.InvalidData):
                 # A deleted channel leaves no message/buttons that need editing.
                 logger.info("poll %s: channel %s no longer exists", poll_id, poll["channel_id"])
                 return None

@@ -18,6 +18,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from main import *  # noqa: F401,F403 - shares app/db/templates/helpers with main.py
 from main import (  # noqa: F401 - names a bare `import *` doesn't re-export
+    _requester_id,
     _allowed_origins,
     _check_confirm_phrase,
     _client_ip,
@@ -237,6 +238,10 @@ async def feed_page(request: Request, guild_id: int):
 async def toggle_feed(request: Request, guild_id: int, enabled: str = Form(None)):
     if (r := await require_auth(request)):
         return r
+    # The feed copies private channels too, and everyone with Full access can
+    # read it, so turning it on is for the people who decide who that is.
+    if enabled == "on" and not getattr(request.state, "can_grant_access", False):
+        return RedirectResponse(f"/guild/{guild_id}/feed?error=grant", status_code=303)
     db.set_feed_enabled(guild_id, enabled == "on")
     return RedirectResponse(f"/guild/{guild_id}/feed?flash=saved", status_code=303)
 
@@ -291,7 +296,7 @@ async def retry_talk_message(request: Request, guild_id: int, message_id: int = 
     row = db.get_outbound_message(message_id)
     if row is None or row[1] != guild_id:
         return RedirectResponse(f"/guild/{guild_id}/talk?error=notfound", status_code=303)
-    if db.retry_outbound_message(message_id):
+    if db.retry_outbound_message(message_id, _requester_id(request)):
         try:
             db.record_bot_event("dashboard.talk.retried", guild_id, None, row[2], f"message_id={message_id}", source="dashboard_talk")
         except Exception:
@@ -329,7 +334,7 @@ async def send_talk_message(request: Request, guild_id: int, channel_id: int = F
     if not validate_channel(guild_id, channel_id, ("text",)):
         return RedirectResponse(f"/guild/{guild_id}/talk?error=channel", status_code=303)
     try:
-        message_id = db.queue_outbound_message(guild_id, channel_id, content)
+        message_id = db.queue_outbound_message(guild_id, channel_id, content, _requester_id(request))
         await _wake("outbound_message")
         try:
             db.record_bot_event("dashboard.talk.queued", guild_id, None, channel_id,
@@ -453,9 +458,10 @@ async def create_snapshot_route(request: Request, guild_id: int, name: str = For
     name = name.strip()[:80]
     if not name:
         return RedirectResponse(f"/guild/{guild_id}/snapshots?error=name", status_code=303)
+    if db.guild_limit_reached("config_snapshots", guild_id):
+        return RedirectResponse(f"/guild/{guild_id}/snapshots?error=limit", status_code=303)
     data = db.capture_config_snapshot_data(guild_id)
-    # actor 0: same "no per-admin login" sentinel used everywhere else here.
-    db.create_config_snapshot(guild_id, name, data, 0)
+    db.create_config_snapshot(guild_id, name, data, _requester_id(request) or 0)
     return RedirectResponse(f"/guild/{guild_id}/snapshots?created=1", status_code=303)
 
 

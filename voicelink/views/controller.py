@@ -166,7 +166,7 @@ class PlayPause(ControlButton):
             else:
                 votes.add(interaction.user)
                 if len(votes) < (required := self.player.required()):
-                    return await self.send(interaction, f"{vote_type}Vote", interaction.user, len(votes), required)
+                    return await self.send(interaction, f"player.controls.{vote_type}.vote", interaction.user, len(votes), required)
 
         self.change_states(self.playing_status(self.player))
         await self.player.set_pause(is_paused, interaction.user)
@@ -511,12 +511,22 @@ class InteractiveController(discord.ui.View):
             await send_localized_message(interaction, "voice.connection.notInChannel", interaction.user.mention, self.player.channel.mention, ephemeral=True)
             return False
 
+    @staticmethod
+    async def _tell(interaction: discord.Interaction, text: str) -> None:
+        """Reply privately, whether or not the button already answered."""
+        send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
+        try:
+            await send(text[:2000], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            pass
+
     async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item) -> None:
         if isinstance(error, ButtonOnCooldown):
             sec = int(error.retry_after)
-            return await interaction.response.send_message(f"You're on cooldown for {sec} second{'' if sec == 1 else 's'}!", ephemeral=True)
+            return await self._tell(interaction, f"You're on cooldown for {sec} second{'' if sec == 1 else 's'}!")
         
         if isinstance(error, voicelink.VoicelinkException):
-            return await interaction.response.send_message(error, ephemeral=True)
-        
+            return await self._tell(interaction, str(error))
+
+        await self._tell(interaction, "Something went wrong with that button. Try again in a moment.")
         await super().on_error(interaction, error, item)

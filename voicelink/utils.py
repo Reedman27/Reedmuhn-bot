@@ -226,6 +226,9 @@ def format_to_ms(time_str: str) -> int:
     Returns:
         int: Time in milliseconds, or 0 if parsing fails.
     """
+    time_str = time_str.strip()
+    if time_str.isascii() and time_str.isdigit() and len(time_str) <= 6:
+        return int(time_str) * 1000  # plain seconds, including 60 and up
     formats = ['%H:%M:%S', '%M:%S', '%S']
     
     for fmt in formats:

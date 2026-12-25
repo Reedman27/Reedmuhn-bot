@@ -39,6 +39,9 @@ class SchemaMixin:
             id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER NOT NULL, channel_id INTEGER NOT NULL,
             message_id INTEGER NOT NULL UNIQUE, prize TEXT NOT NULL, winners INTEGER NOT NULL,
             end_at INTEGER NOT NULL, ended INTEGER NOT NULL DEFAULT 0)""")
+        giveaway_cols = {row[1] for row in self.conn.execute("PRAGMA table_info(extras_giveaways)")}
+        if "min_member_days" not in giveaway_cols:
+            self.conn.execute("ALTER TABLE extras_giveaways ADD COLUMN min_member_days INTEGER NOT NULL DEFAULT 0")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_extras_giveaways_due ON extras_giveaways(ended,end_at)")
         self.conn.execute("""CREATE TABLE IF NOT EXISTS extras_counters (
             guild_id INTEGER NOT NULL, channel_id INTEGER NOT NULL, kind TEXT NOT NULL,
@@ -979,6 +982,7 @@ class SchemaMixin:
             "last_error": "ALTER TABLE outbound_messages ADD COLUMN last_error TEXT",
             "discord_message_id": "ALTER TABLE outbound_messages ADD COLUMN discord_message_id INTEGER",
             "deleted_at": "ALTER TABLE outbound_messages ADD COLUMN deleted_at INTEGER",
+            "requested_by": "ALTER TABLE outbound_messages ADD COLUMN requested_by INTEGER",
         }
         for col, statement in migrations.items():
             if col not in outbound_cols:

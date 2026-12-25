@@ -10,6 +10,7 @@ from core.utils import format_duration, parse_duration
 
 
 MAX_SECONDS = 5 * 365 * 86400
+MAX_PENDING_PER_MEMBER = 25
 
 
 class Reminders(commands.Cog):
@@ -29,6 +30,11 @@ class Reminders(commands.Cog):
             return
         if not 1 <= seconds <= MAX_SECONDS:
             await interaction.response.send_message("Pick a time between 1 second and 5 years from now.", ephemeral=True)
+            return
+
+        if self.bot.db.count_user_reminders(interaction.user.id) >= MAX_PENDING_PER_MEMBER:
+            await interaction.response.send_message(
+                f"You already have {MAX_PENDING_PER_MEMBER} reminders waiting. Try again after one goes off.", ephemeral=True)
             return
 
         run_at = int(time.time()) + seconds

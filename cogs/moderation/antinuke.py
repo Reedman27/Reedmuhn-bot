@@ -102,13 +102,8 @@ class AntiNuke(commands.Cog):
             return  # can't attribute this entry to a user
         if self.bot.user is not None and actor.id == self.bot.user.id:
             return  # ignore the bot's own actions
-        if actor.id == guild.owner_id:
-            return  # never act against the server owner
-        if actor.id in self.bot.db.list_antinuke_whitelist(guild.id):
+        if self._ignored(guild, actor.id, action_key):
             return
-        if action_key in MEMBER_ACTIONS and self._has_mod_role(guild, actor.id):
-            return  # moderators banning/kicking during a raid is normal
-
         if not self.record_hit(guild.id, actor.id, action_key, cfg):
             return
 
@@ -123,6 +118,25 @@ class AntiNuke(commands.Cog):
             recovery_result = await self._attempt_recovery(guild, entry, action_key)
         if recovery_result is not None:
             await self._log_recovery(guild, action_key, recovery_result, cfg)
+
+    def _ignored(self, guild: discord.Guild, actor_id: int, action_key: str) -> bool:
+        if actor_id == guild.owner_id or actor_id in self.bot.db.list_antinuke_whitelist(guild.id):
+            return True
+        # Moderators banning/kicking during a raid is normal.
+        return action_key in MEMBER_ACTIONS and self._has_mod_role(guild, actor_id)
+
+    async def record_staff_action(self, guild: discord.Guild, actor_id: int, action_key: str) -> None:
+        """Count a ban or kick someone made *through* Reedmuhn's
+        dashboard. Discord's audit log names the bot for those, so without
+        this a stolen staff account could mass-ban through the bot unnoticed."""
+        cfg = self.bot.db.get_antinuke_config(guild.id)
+        if not cfg["enabled"] or action_key not in cfg["watched_actions"] or self._ignored(guild, actor_id, action_key):
+            return
+        if not self.record_hit(guild.id, actor_id, action_key, cfg):
+            return
+        member = guild.get_member(actor_id)
+        if member is not None:
+            await self._punish(guild, member, action_key, cfg)
 
     @staticmethod
     def threshold_for(action_key: str, cfg: dict) -> int:
@@ -267,7 +281,8 @@ class AntiNuke(commands.Cog):
         if channel is None:
             return
         try:
-            await channel.send(f"🛠️ Anti-nuke auto-recovery ({action_key.replace('_', ' ')}): {result}")
+            await channel.send(f"🛠️ Anti-nuke auto-recovery ({action_key.replace('_', ' ')}): {result}"[:2000],
+                               allowed_mentions=discord.AllowedMentions.none())
         except (discord.Forbidden, discord.HTTPException):
             logger.warning("antinuke: couldn't post recovery result in guild %s", guild.id)
 

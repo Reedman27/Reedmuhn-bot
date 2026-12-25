@@ -196,7 +196,10 @@ class SQLiteMusicDB:
 
     @classmethod
     async def update_settings(cls, guild_id: int, data: Dict[str, Dict[str, Any]], *, upsert: bool = False) -> bool:
-        settings = await cls.get_settings(guild_id, deep_copy=False)
+        # Start from what's in the database, not the cached copy: the dashboard
+        # writes the same row from another process, and saving an old copy back
+        # would silently undo a DJ role or volume changed there.
+        settings = await cls.get_settings(guild_id, deep_copy=False, force_refresh=True)
         try:
             _apply_ops(settings, data)
         except ValueError:

@@ -298,7 +298,7 @@ class Emergency(commands.Cog):
             try:
                 await member.timeout(until, reason=reason or "Emergency mass timeout (dashboard)")
                 timed_out += 1
-                self.bot.db.record_member_history(guild.id, member.id, "timeout", 0, reason or "Emergency mass timeout", f"duration_seconds={duration_seconds}")
+                self.bot.db.record_member_history(guild.id, member.id, "timeout", requester.id if requester else 0, reason or "Emergency mass timeout", f"duration_seconds={duration_seconds}")
             except (discord.Forbidden, discord.HTTPException):
                 failed += 1
         return {"timed_out": timed_out, "skipped": skipped, "failed": failed, "role": role.name}

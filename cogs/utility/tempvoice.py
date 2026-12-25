@@ -24,6 +24,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from core.automod_checks import contains_banned_word
 from core.db import TEMP_VOICE_OWNER_MASK, TEMP_VOICE_OWNER_PERMS
 
 logger = logging.getLogger("tempvoice")
@@ -226,6 +227,11 @@ class TempVoice(commands.Cog):
         name = name.strip()
         if not name:
             await interaction.response.send_message("The name can't be only spaces.", ephemeral=True)
+            return
+        # AutoMod only reads messages, so check the server's word list here.
+        automod = self.bot.db.get_automod_config(interaction.guild.id)
+        if automod["enabled"] and contains_banned_word(name, automod["banned_words"], fuzzy=automod["fuzzy_words"]):
+            await interaction.response.send_message("That name has a word this server doesn't allow.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
         try:

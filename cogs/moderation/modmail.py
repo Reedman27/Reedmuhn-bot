@@ -75,6 +75,10 @@ class Modmail(commands.Cog):
         """Relay a DM, opening a thread if needed. Returns the staff channel,
         or None when it couldn't be delivered (the member has been told)."""
         existing = self.bot.db.get_open_modmail_thread_for_user(message.author.id)
+        if existing is not None and self.bot.db.is_modmail_blocked(existing[1], message.author.id):
+            # Blocking has to stop a conversation that's already open too.
+            await message.channel.send("You're not able to message the staff of that server right now.")
+            return None
         if existing is not None:
             _id, guild_id, channel_id, _user_id, _status, _created_at = existing
             guild = self.bot.get_guild(guild_id)

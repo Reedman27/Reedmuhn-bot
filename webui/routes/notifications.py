@@ -75,8 +75,11 @@ async def add_youtube_watch(request: Request, guild_id: int, channel: str = Form
     if not validate_channel(guild_id, announce_channel_id, ("text", "news")):
         return RedirectResponse(f"/guild/{guild_id}/youtube?error=channel", status_code=303)
     channel = channel.strip()
-    if not channel:
+    if not channel or len(channel) > 300:
         return RedirectResponse(f"/guild/{guild_id}/youtube?error=youtube", status_code=303)
+
+    if db.guild_limit_reached("youtube_watches", guild_id):
+        return RedirectResponse(f"/guild/{guild_id}/youtube?error=limit", status_code=303)
 
     # Turning a pasted URL/handle into a real channel ID needs an HTTP
     # fetch, and this process doesn't keep a client session around for that

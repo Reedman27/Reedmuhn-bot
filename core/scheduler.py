@@ -257,15 +257,35 @@ async def _handle_reminder(bot: discord.Client, data: dict) -> None:
     text = f"<@{user.id}> reminder: {data['message']}"[:2000]
     try:
         channel = bot.get_channel(data["channel_id"]) or await bot.fetch_channel(data["channel_id"])
+        guild = getattr(channel, "guild", None)
+        if guild is not None and not await _may_still_post(guild, user.id):
+            await _dm_reminder(bot, user.id, text)
+            return
         await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[user]))
     except (discord.NotFound, discord.Forbidden):
         # The channel was deleted or the bot can't post there any more, so
         # send it privately instead of losing it.
-        person = bot.get_user(user.id) or await bot.fetch_user(user.id)
+        await _dm_reminder(bot, user.id, text)
+
+
+async def _may_still_post(guild, user_id: int) -> bool:
+    """Someone who was banned, left or is timed out mustn't keep posting in
+    the server through reminders they set earlier."""
+    member = guild.get_member(user_id)
+    if member is None:
         try:
-            await person.send(text)
-        except discord.Forbidden:
-            raise JobRefused("Couldn't deliver the reminder: no access to the channel, and their DMs are closed.")
+            member = await guild.fetch_member(user_id)
+        except discord.NotFound:
+            return False
+    return not member.is_timed_out()
+
+
+async def _dm_reminder(bot: discord.Client, user_id: int, text: str) -> None:
+    person = bot.get_user(user_id) or await bot.fetch_user(user_id)
+    try:
+        await person.send(text)
+    except discord.Forbidden:
+        raise JobRefused("Couldn't deliver the reminder: no access to the channel, and their DMs are closed.")
 
 
 async def _handle_revert_nick(bot: discord.Client, guild_id: int, data: dict) -> None:
@@ -305,7 +325,16 @@ async def _requester_role_problem(db, guild, data: dict, role) -> str | None:
         return error
     if requester is None:  # the development password login
         return None
-    return configure_grant_problem(role, requester, guild.me)
+    return configure_grant_problem(role, requester, guild.me, db)
+
+
+async def _fetch_guild_channel(guild, channel_id: int):
+    """Look a channel up in this server only. bot.fetch_channel would also find
+    one that belongs to another server the bot is in."""
+    try:
+        return await guild.fetch_channel(channel_id)
+    except (discord.NotFound, discord.InvalidData):
+        raise JobRefused("That channel no longer exists in this server.")
 
 
 async def _handle_add_reaction_role(bot: discord.Client, db, guild_id: int, data: dict):
@@ -322,10 +351,10 @@ async def _handle_add_reaction_role(bot: discord.Client, db, guild_id: int, data
     role = guild.get_role(data["role_id"])
     if role is None:
         raise JobRefused("That role no longer exists.")
-    if (problem := auto_grant_problem(role, guild.me) or await _requester_role_problem(db, guild, data, role)):
+    if (problem := auto_grant_problem(role, guild.me, db) or await _requester_role_problem(db, guild, data, role)):
         raise JobRefused(problem)
 
-    channel = guild.get_channel(data["channel_id"]) or await bot.fetch_channel(data["channel_id"])
+    channel = guild.get_channel(data["channel_id"]) or await _fetch_guild_channel(guild, data["channel_id"])
     try:
         message = await channel.fetch_message(data["message_id"])
     except discord.NotFound:
@@ -360,7 +389,7 @@ async def _handle_create_reaction_role_menu(bot: discord.Client, db, guild_id: i
     "partial".
     """
     guild = bot.get_guild(guild_id) or await bot.fetch_guild(guild_id)
-    channel = guild.get_channel(data["channel_id"]) or await bot.fetch_channel(data["channel_id"])
+    channel = guild.get_channel(data["channel_id"]) or await _fetch_guild_channel(guild, data["channel_id"])
     if not isinstance(channel, discord.TextChannel):
         raise JobRefused("That channel isn't a text channel any more.")
     if "items" in data:
@@ -376,7 +405,7 @@ async def _handle_create_reaction_role_menu(bot: discord.Client, db, guild_id: i
     for emoji_key, role_id in parsed:
         role = guild.get_role(role_id)
         problem = ("a role in the menu no longer exists" if role is None
-                   else auto_grant_problem(role, guild.me) or await _requester_role_problem(db, guild, data, role))
+                   else auto_grant_problem(role, guild.me, db) or await _requester_role_problem(db, guild, data, role))
         if problem:
             raise JobRefused(f"Nothing was posted: {problem}")
         valid.append((emoji_key, role))
@@ -427,6 +456,8 @@ async def _handle_add_youtube_watch(bot: discord.Client, db, guild_id: int, data
         raise JobRefused(f"Couldn't find a YouTube channel for {data['channel']!r}. Try the channel's URL or @handle.")
     channel_id, channel_name = resolved
 
+    if db.guild_limit_reached("youtube_watches", guild_id, yt_channel_id=channel_id):
+        raise JobRefused("This server is already watching the maximum number of YouTube channels.")
     db.add_youtube_watch(guild_id, channel_id, data["announce_channel_id"])
     if channel_name:
         db.set_youtube_channel_name(guild_id, channel_id, channel_name)
@@ -461,7 +492,7 @@ async def _handle_ticket_channel_delete(bot: discord.Client, guild_id: int, data
     channel = guild.get_channel(data["channel_id"])
     if channel is None:
         try:
-            channel = await bot.fetch_channel(data["channel_id"])
+            channel = await guild.fetch_channel(data["channel_id"])
         except discord.NotFound:
             return  # already deleted - nothing to do
     try:

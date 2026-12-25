@@ -51,6 +51,21 @@ class Starboard(commands.Cog, name="Starboard"):
         ch, threshold, enabled = self.bot.db.get_starboard_config(interaction.guild.id)
         await interaction.response.send_message(f"⭐ **Starboard:** {'on' if enabled else 'off'}\n**Channel:** {f'<#{ch}>' if ch else 'not set'}\n**Threshold:** {threshold}")
 
+    def _would_expose(self, guild, source, target) -> bool:
+        """Whether posting to the board would show the message to people who
+        can't read it where it was sent: enough stars in a staff channel must
+        not copy it to a public board. Checked for the roles ordinary members
+        have (@everyone, and the verification and autorole roles)."""
+        if getattr(source, "type", None) == discord.ChannelType.private_thread:
+            return True
+        if source.is_nsfw() and not target.is_nsfw():
+            return True
+        role_ids = {self.bot.db.get_verification_config(guild.id)["role_id"],
+                    self.bot.db.get_guild_config(guild.id)["autorole_id"]}
+        roles = [guild.default_role] + [role for role_id in role_ids if role_id and (role := guild.get_role(role_id))]
+        return any(target.permissions_for(role).view_channel and not source.permissions_for(role).view_channel
+                   for role in roles)
+
     async def _update(self, payload):
         if payload.guild_id is None or payload.emoji.name != STAR:
             return
@@ -69,10 +84,9 @@ class Starboard(commands.Cog, name="Starboard"):
         if not enabled or not channel_id or payload.emoji.name != STAR: return
         if payload.channel_id == channel_id: return
         try:
-            source=guild.get_channel(payload.channel_id)
-            if source is None: source=await self.bot.fetch_channel(payload.channel_id)
+            source=guild.get_channel_or_thread(payload.channel_id) or await guild.fetch_channel(payload.channel_id)
             message=await source.fetch_message(payload.message_id)
-        except (discord.NotFound, discord.Forbidden, discord.HTTPException): return
+        except (discord.HTTPException, discord.InvalidData): return
         if message.author.bot: return
         reaction=next((r for r in message.reactions if str(r.emoji)==STAR), None)
         count=reaction.count if reaction else 0
@@ -101,6 +115,7 @@ class Starboard(commands.Cog, name="Starboard"):
                     return
                 self.bot.db.delete_starboard_message(guild.id,message.id)
             return
+        if self._would_expose(guild,source,target): return
         embed=discord.Embed(description=message.content[:3900] if message.content else "*(no text)*", color=discord.Color.gold(), timestamp=message.created_at)
         embed.set_author(name=message.author.display_name, icon_url=message.author.display_avatar.url)
         embed.add_field(name="Jump to message", value=f"[Open in Discord]({message.jump_url})", inline=False)

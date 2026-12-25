@@ -23,7 +23,7 @@ class Welcome(commands.Cog):
     @app_commands.describe(role="Role to auto-assign")
     @manager_or_permission("manage_guild")
     async def setautorole(self, interaction: discord.Interaction, role: discord.Role):
-        problem = configure_grant_problem(role, interaction.user, interaction.guild.me)
+        problem = configure_grant_problem(role, interaction.user, interaction.guild.me, self.bot.db)
         if problem:
             await interaction.response.send_message(f"Can't use that role as the autorole: {problem}", ephemeral=True)
             return
@@ -72,7 +72,7 @@ class Welcome(commands.Cog):
 
         if cfg["autorole_id"]:
             role = member.guild.get_role(cfg["autorole_id"])
-            problem = auto_grant_problem(role, member.guild.me) if role is not None else None
+            problem = auto_grant_problem(role, member.guild.me, self.bot.db) if role is not None else None
             if problem:
                 logger.warning("autorole %s not given in guild %s: %s", role.id, member.guild.id, problem)
             elif role is not None:

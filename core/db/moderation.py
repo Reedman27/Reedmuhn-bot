@@ -275,6 +275,10 @@ class ModerationMixin:
         )
         return cur.fetchall()
 
+    def get_warn_user_id(self, guild_id: int, warn_id: int) -> Optional[int]:
+        row = self.conn.execute("SELECT user_id FROM warns WHERE guild_id = ? AND id = ?", (guild_id, warn_id)).fetchone()
+        return row[0] if row else None
+
     def remove_warn(self, guild_id: int, warn_id: int) -> bool:
         cur = self.conn.execute(
             "DELETE FROM warns WHERE guild_id = ? AND id = ?",

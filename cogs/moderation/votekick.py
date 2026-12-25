@@ -6,9 +6,16 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from core.utils import can_moderate, manager_or_permission
+from core.requester import has_bot_permission
+from core.utils import can_moderate, manager_or_permission, on_cooldown
 
 logger = logging.getLogger("votekick")
+
+# Someone has to have been in the server this long before a vote starts to
+# take part, so a handful of fresh alt accounts can't kick a regular.
+MIN_MEMBERSHIP_SECONDS = 24 * 3600
+START_COOLDOWN_SECONDS = 300
+STAFF_PERMISSIONS = ("manage_guild", "ban_members", "kick_members", "moderate_members", "manage_messages")
 
 
 def render_votekick_embed(vote: dict, yes: int, no: int, required: int, closed: bool = False, result_text: str = "") -> discord.Embed:
@@ -75,6 +82,18 @@ class VoteKick(commands.Cog, name="VoteKick"):
         except Exception:
             logger.exception("failed to re-register open vote-kick views on startup")
 
+    @staticmethod
+    def _joined_early_enough(member, started_at: int) -> bool:
+        joined = getattr(member, "joined_at", None)
+        return joined is not None and joined.timestamp() <= started_at - MIN_MEMBERSHIP_SECONDS
+
+    def _is_staff(self, member: discord.Member) -> bool:
+        """Staff can't be vote-kicked: that would let members remove the
+        people moderating them."""
+        managers = self.bot.db.list_bot_manager_roles(member.guild.id)
+        return member.id == member.guild.owner_id or any(
+            has_bot_permission(member, permission, managers) for permission in STAFF_PERMISSIONS)
+
     votekick_group = app_commands.Group(name="votekick", description="Community vote-kick")
 
     @votekick_group.command(name="start", description="Start a community vote to kick a member")
@@ -90,6 +109,12 @@ class VoteKick(commands.Cog, name="VoteKick"):
         if user.bot or user.id == interaction.user.id:
             await interaction.response.send_message("You can't start a vote kick against yourself or a bot.", ephemeral=True)
             return
+        if self._is_staff(user):
+            await interaction.response.send_message("Staff members can't be vote-kicked. Talk to the server owner instead.", ephemeral=True)
+            return
+        if not self._joined_early_enough(interaction.user, int(time.time())):
+            await interaction.response.send_message("You need to have been in this server for a day before you can start a vote kick.", ephemeral=True)
+            return
         if interaction.guild.me and user.top_role >= interaction.guild.me.top_role:
             await interaction.response.send_message("I can't kick that member because their role is at or above mine.", ephemeral=True)
             return
@@ -97,6 +122,8 @@ class VoteKick(commands.Cog, name="VoteKick"):
             await interaction.response.send_message(
                 "You can't start a vote against someone with an equal or higher role than you.", ephemeral=True
             )
+            return
+        if await on_cooldown(self.bot, interaction, "votekick", START_COOLDOWN_SECONDS):
             return
         now = int(time.time())
         vote_id = self.bot.db.create_votekick(
@@ -140,6 +167,10 @@ class VoteKick(commands.Cog, name="VoteKick"):
         if interaction.user.bot or interaction.user.id == vote["target_id"]:
             await interaction.response.send_message("You cannot vote in this vote kick.", ephemeral=True)
             return
+        if not self._joined_early_enough(interaction.user, vote["created_at"]):
+            await interaction.response.send_message(
+                "Only people who had been in this server for a day when the vote started can take part.", ephemeral=True)
+            return
         if int(time.time()) >= vote["expires_at"]:
             await self._resolve_vote(vote, "expired")
             await interaction.response.send_message("That vote has expired.", ephemeral=True)
@@ -181,6 +212,8 @@ class VoteKick(commands.Cog, name="VoteKick"):
             error = None
             if member is None:
                 error = "member is no longer in the server"
+            elif self._is_staff(member):
+                error = "member is now part of the staff team"
             elif guild.me and member.top_role >= guild.me.top_role:
                 error = "member's role is at or above the bot's role"
             else:

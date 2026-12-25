@@ -24,6 +24,7 @@ from core.utils import manager_or_permission, toggleable
 
 logger = logging.getLogger("ai")
 
+GUILD_REQUESTS_PER_MINUTE = 30
 MAX_PROMPT = 4000
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
@@ -140,6 +141,7 @@ class AI(commands.Cog):
         self.bot = bot
         self.session: aiohttp.ClientSession | None = None
         self.rate_limits: dict[tuple[int, int], list[float]] = {}
+        self.guild_rate_limits: dict[int, list[float]] = {}
         self._indexed_guilds: set[int] = set()
 
     def _make_session(self) -> aiohttp.ClientSession:
@@ -290,6 +292,16 @@ class AI(commands.Cog):
         if len(recent) >= 5:
             await interaction.response.send_message("You've reached the AI rate limit. Try again in a minute.", ephemeral=True)
             return
+        # The server pays for every answer, so there's also a limit for
+        # everyone together: many accounts can't run up the bill.
+        guild_recent = [stamp for stamp in self.guild_rate_limits.get(interaction.guild.id, []) if now - stamp < 60]
+        if len(guild_recent) >= GUILD_REQUESTS_PER_MINUTE:
+            await interaction.response.send_message("The AI is busy in this server right now. Try again in a minute.", ephemeral=True)
+            return
+        guild_recent.append(now)
+        self.guild_rate_limits[interaction.guild.id] = guild_recent
+        if len(self.rate_limits) > 1000:
+            self.rate_limits = {k: v for k, v in self.rate_limits.items() if v and now - v[-1] < 60}
         recent.append(now)
         self.rate_limits[bucket_key] = recent
 

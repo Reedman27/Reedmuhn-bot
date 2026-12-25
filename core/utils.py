@@ -106,6 +106,34 @@ def can_moderate(actor, target) -> bool:
     return actor.top_role > target.top_role
 
 
+def own_record_problem(actor, target_id: int) -> str | None:
+    """Why ``actor`` may not clear or rewrite this member's moderation record,
+    or None. Moderators could otherwise wipe their own warnings and cases, or
+    those of someone ranked above them."""
+    guild = actor.guild
+    if actor.id == guild.owner_id:
+        return None
+    if actor.id == target_id:
+        return None if actor.guild_permissions.administrator else (
+            "You can't change your own moderation record. Ask another moderator above you to do it.")
+    target = guild.get_member(target_id)
+    if target is not None and not can_moderate(actor, target):
+        return "You can't change the record of someone with an equal or higher role than you."
+    return None
+
+
+async def on_cooldown(bot, interaction, name: str, seconds: int) -> bool:
+    """Claim a per-member cooldown for something that posts, pings or creates
+    a channel. If it's still running, tell the member and return True."""
+    guild_id = getattr(interaction.guild, "id", 0)
+    left = await bot.redis.acquire_cooldown(f"cd:{name}:{guild_id}:{interaction.user.id}", seconds)
+    if left <= 0:
+        return False
+    send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
+    await send(f"Slow down a little - try again in {format_duration(int(left))}.", ephemeral=True)
+    return True
+
+
 def removable_roles_for_strip(guild, member, muted_role_id=None) -> list:
     """Roles this member currently holds that a strip-roles mute can safely
     take away and later restore: not @everyone (implicit, can't be
@@ -195,12 +223,12 @@ def _role_reward_delay(exc, attempts: int) -> int:
     return min(ROLE_REWARD_MAX_DELAY, base * (2 ** min(attempts, 6)))
 
 
-def reward_role_problem(role) -> str | None:
+def reward_role_problem(role, db=None) -> str | None:
     """Why a role must not be handed out as an automatic reward, or None.
     Hierarchy isn't checked: that is fixable, so it goes to the retry queue."""
     from core.roles import auto_grant_problem
 
-    return auto_grant_problem(role)
+    return auto_grant_problem(role, db=db)
 
 
 async def grant_role_reward(db, member, role, reason: str, kind: str, logger=None) -> bool:
@@ -214,7 +242,7 @@ async def grant_role_reward(db, member, role, reason: str, kind: str, logger=Non
     if role in member.roles:
         db.resolve_role_reward_for(member.guild.id, member.id, role.id)
         return True
-    if (problem := reward_role_problem(role)):
+    if (problem := reward_role_problem(role, db)):
         if logger is not None:
             logger.warning("%s reward: role %s not given in guild %s: %s", kind, role.id, member.guild.id, problem)
         return False
@@ -265,7 +293,7 @@ async def retry_pending_role_rewards(bot, db, logger=None, limit: int = 50) -> N
             except discord.HTTPException as exc:
                 db.defer_role_reward(reward_id, now + _role_reward_delay(exc, attempts), str(exc))
                 continue
-        if role in member.roles or reward_role_problem(role):
+        if role in member.roles or reward_role_problem(role, db):
             db.resolve_role_reward(reward_id)
             continue
         if attempts >= ROLE_REWARD_MAX_ATTEMPTS:
@@ -321,7 +349,7 @@ async def retry_pending_role_ops(bot, db, logger=None, limit: int = 50) -> None:
         if (action == "add" and has_role) or (action == "remove" and not has_role):
             db.resolve_role_op(op_id)
             continue
-        if action == "add" and reward_role_problem(role):
+        if action == "add" and reward_role_problem(role, db):
             db.resolve_role_op(op_id)  # became too powerful to give out
             continue
         if attempts >= ROLE_REWARD_MAX_ATTEMPTS:

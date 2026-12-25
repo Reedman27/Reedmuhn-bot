@@ -18,7 +18,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.utils import fit_lines, manager_or_permission, missing_channel_permissions
+from core.utils import fit_lines, manager_or_permission, missing_channel_permissions, on_cooldown
 
 logger = logging.getLogger("reports")
 
@@ -42,6 +42,8 @@ class Reports(commands.Cog):
             return
         if user.bot:
             await interaction.response.send_message("You can't report a bot.", ephemeral=True)
+            return
+        if await on_cooldown(self.bot, interaction, "report", 30):
             return
         report_id = self.bot.db.create_report(interaction.guild.id, interaction.user.id, user.id, reason)
         await interaction.response.send_message(

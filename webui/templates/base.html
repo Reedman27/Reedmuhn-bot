@@ -97,6 +97,7 @@
                 <main>
                     {% set bot = bot_status() %}{% if bot.state == 'offline' %}<section class="card notice bot-offline" role="alert"><p><strong>The bot looks offline</strong> (no sign of it for {{ bot.minutes }} minute{{ '' if bot.minutes == 1 else 's' }}). You can still change settings, but anything that needs Discord (bans, posting menus, purges) will wait until it's back, and moderation requests expire after an hour.</p></section>{% endif %}
                     {% set flash = request.query_params.get('flash') %}{% if flash == 'saved' %}<p class="success flash" role="status">Changes saved.</p>{% elif flash == 'invalid' %}<p class="error flash" role="alert">That wasn't saved: one of the choices isn't valid any more. Refresh the page and try again.</p>{% endif %}
+                    {% if request.query_params.get('error') == 'limit' %}<p class="error flash" role="alert">That wasn't saved: this server has reached the maximum number of these. Remove one first.</p>{% endif %}
                     {% if request.query_params.get('error') == 'staff_only' %}<section class="card"><p>That page is for full-access users. Your staff access covers moderation, reports, tickets, modmail, suggestions and search.</p></section>{% endif %}
                     {% block content %}{% endblock %}
                 </main>

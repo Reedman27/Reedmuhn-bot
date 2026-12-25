@@ -8,7 +8,7 @@ that's all we need.
 import json
 import logging
 import re
-from urllib.parse import urlparse
+from urllib.parse import quote, urljoin, urlsplit
 
 import aiohttp
 import discord
@@ -53,6 +53,9 @@ def _is_live_pattern(video_id: str) -> re.Pattern:
     return re.compile(r'"videoId":"%s".{0,%d}?"isLive":true' % (re.escape(video_id), _IS_LIVE_SEARCH_WINDOW), re.DOTALL)
 
 
+# Channel pages are about 1-2 MB; anything far bigger isn't one.
+MAX_PAGE_BYTES = 8 * 1024 * 1024
+MAX_INPUT_LENGTH = 300
 _ALLOWED_YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
 
 
@@ -71,11 +74,39 @@ def _channel_page_url(raw: str) -> str | None:
     if CHANNEL_ID_RE.match(raw):
         return f"https://www.youtube.com/channel/{raw}"
     if raw.startswith("http://") or raw.startswith("https://"):
-        host = (urlparse(raw).hostname or "").lower()
-        if host not in _ALLOWED_YOUTUBE_HOSTS:
+        return raw if _is_youtube_url(raw) else None
+    return f"https://www.youtube.com/@{quote(raw.lstrip('@'), safe='')}"
+
+
+def _is_youtube_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        return (parts.scheme in ("http", "https") and (parts.hostname or "").lower() in _ALLOWED_YOUTUBE_HOSTS
+                and parts.port in (None, 80, 443) and parts.username is None)
+    except ValueError:
+        return False
+
+
+async def _fetch_youtube_page(session: aiohttp.ClientSession, url: str) -> str | None:
+    """A YouTube page's HTML, or None. Redirects are followed by hand so each
+    one is checked too: a youtube.com address that redirects elsewhere (even
+    straight to an internal IP address) must not be followed."""
+    for _ in range(5):
+        if not _is_youtube_url(url):
             return None
-        return raw
-    return f"https://www.youtube.com/@{raw.lstrip('@')}"
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=15), allow_redirects=False) as resp:
+            if resp.status in (301, 302, 303, 307, 308):
+                url = urljoin(url, resp.headers.get("Location", ""))
+                continue
+            if resp.status != 200:
+                return None
+            body = bytearray()
+            async for chunk in resp.content.iter_chunked(65536):
+                body += chunk
+                if len(body) > MAX_PAGE_BYTES:
+                    return None
+            return body.decode("utf-8", "replace")
+    return None
 
 
 async def resolve_youtube_channel(session: aiohttp.ClientSession, raw: str) -> tuple[str, str | None] | None:
@@ -86,15 +117,14 @@ async def resolve_youtube_channel(session: aiohttp.ClientSession, raw: str) -> t
     that ID - so this does the lookup for them. Returns None if nothing
     resolvable was found (bad input, page changed shape, network hiccup).
     """
-    url = _channel_page_url(raw)
+    url = _channel_page_url(raw) if len(raw) <= MAX_INPUT_LENGTH else None
     if url is None:
         return None
     try:
-        async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-            if resp.status != 200:
-                return None
-            html = await resp.text()
-    except (aiohttp.ClientError, TimeoutError):
+        html = await _fetch_youtube_page(session, url)
+    except (aiohttp.ClientError, TimeoutError, ValueError):
+        return None
+    if html is None:
         return None
 
     id_match = CHANNEL_ID_IN_HTML_RE.search(html)
@@ -128,13 +158,10 @@ async def is_live_now(session: aiohttp.ClientSession, video_id: str) -> bool:
     fetch failure, so a network hiccup never blocks the announcement."""
     url = f"https://www.youtube.com/watch?v={video_id}"
     try:
-        async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-            if resp.status != 200:
-                return False
-            html = await resp.text()
-    except (aiohttp.ClientError, TimeoutError):
+        html = await _fetch_youtube_page(session, url)
+    except (aiohttp.ClientError, TimeoutError, ValueError):
         return False
-    return bool(_is_live_pattern(video_id).search(html))
+    return html is not None and bool(_is_live_pattern(video_id).search(html))
 
 
 def _entry_to_video(entry):
@@ -249,6 +276,9 @@ class YouTube(commands.Cog):
             return
         channel_id, channel_name = resolved
 
+        if self.bot.db.guild_limit_reached("youtube_watches", interaction.guild.id, yt_channel_id=channel_id):
+            await interaction.followup.send("This server is already watching the maximum number of YouTube channels. Remove one first.")
+            return
         self.bot.db.add_youtube_watch(interaction.guild.id, channel_id, announce_channel.id)
         if channel_name:
             self.bot.db.set_youtube_channel_name(interaction.guild.id, channel_id, channel_name)
@@ -283,7 +313,7 @@ class YouTube(commands.Cog):
             if notify_lives and live_announce_channel_id and live_announce_channel_id != announce_channel_id:
                 line += f" (lives in <#{live_announce_channel_id}>)"
             lines.append(line)
-        await interaction.response.send_message(fit_lines(lines))
+        await interaction.response.send_message(fit_lines(lines), allowed_mentions=discord.AllowedMentions.none())
 
     @tasks.loop(minutes=CHECK_INTERVAL_MINUTES)
     async def check_feeds(self):
@@ -351,7 +381,8 @@ class YouTube(commands.Cog):
             target_channel_id = announce_channel_id
             if is_live and live_announce_channel_id:
                 target_channel_id = live_announce_channel_id
-            channel = self.bot.get_channel(target_channel_id)
+            guild = self.bot.get_guild(guild_id)
+            channel = guild.get_channel(target_channel_id) if guild is not None else None
             if channel is None:
                 logger.warning("youtube announcement channel %s is unavailable for guild %s", target_channel_id, guild_id)
                 return  # keep the cursor where it is and retry next poll
@@ -365,7 +396,10 @@ class YouTube(commands.Cog):
             # Only advance the cursor after Discord accepts the announcement. A
             # transient Discord outage must not permanently lose a notification.
             try:
-                await channel.send(content, allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=True))
+                # Only the role picked for this watch may be pinged: the title
+                # comes from the uploader and could contain any role's mention.
+                await channel.send(content[:2000], allowed_mentions=discord.AllowedMentions(
+                    everyone=False, users=False, roles=[discord.Object(role_id)] if role_id else False))
             except discord.HTTPException as exc:
                 logger.warning(
                     "youtube: couldn't announce %s in guild %s channel %s: %s",

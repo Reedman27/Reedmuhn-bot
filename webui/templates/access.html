@@ -2,7 +2,7 @@
 {% block title %}Dashboard Access - {{ guild_name }}{% endblock %}
 {% block content %}
 <h1>Dashboard Access</h1>
-{% if error == 'member' %}<section class="card"><p>Couldn't find that person. Paste their Discord user ID (Developer Mode &rarr; right-click &rarr; Copy User ID), or an exact username if they are in the server.</p></section>{% elif error == 'level' %}<section class="card"><p>Pick Full or Staff.</p></section>{% endif %}
+{% if error == 'member' %}<section class="card"><p>Couldn't find that person. Paste their Discord user ID (Developer Mode &rarr; right-click &rarr; Copy User ID), or their exact username (not their display name) if they are in the server.</p></section>{% elif error == 'level' %}<section class="card"><p>Pick Full or Staff.</p></section>{% endif %}
 
 <section class="card">
   <h2>Who can open this dashboard</h2>

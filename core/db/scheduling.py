@@ -42,6 +42,13 @@ class SchedulingMixin:
         self.conn.commit()
         return cur.rowcount > 0
 
+    def count_user_reminders(self, user_id: int) -> int:
+        """Reminders one person has waiting, in every server and in DMs."""
+        return self.conn.execute(
+            "SELECT COUNT(*) FROM scheduled_events WHERE event_name = 'reminder' AND json_extract(data, '$.user_id') = ?",
+            (user_id,),
+        ).fetchone()[0]
+
     def list_scheduled_events(self, guild_id: int, event_name: Optional[str] = None) -> list[tuple[int, str, int, str]]:
         """Returns (id, event_name, run_at, data) for every scheduled event
         for this guild, regardless of whether it's due yet - used by the web

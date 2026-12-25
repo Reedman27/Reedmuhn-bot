@@ -49,7 +49,7 @@ class VerifyView(discord.ui.View):
         if role in interaction.user.roles:
             await interaction.response.send_message("You're already verified.", ephemeral=True)
             return
-        if (problem := auto_grant_problem(role, interaction.guild.me)):
+        if (problem := auto_grant_problem(role, interaction.guild.me, self.bot.db)):
             logger.warning("verification role %s not given in guild %s: %s", role.id, interaction.guild.id, problem)
             await interaction.response.send_message(
                 "Verification is misconfigured right now, so I can't give you the role. Let a mod know.", ephemeral=True
@@ -159,9 +159,9 @@ class Verification(commands.Cog):
     @manager_or_permission("manage_guild")
     async def setverification(
         self, interaction: discord.Interaction, channel: discord.TextChannel, role: discord.Role,
-        message: str = "Click the button below to verify and unlock the rest of the server.",
+        message: app_commands.Range[str, 1, 2000] = "Click the button below to verify and unlock the rest of the server.",
     ):
-        problem = configure_grant_problem(role, interaction.user, interaction.guild.me)
+        problem = configure_grant_problem(role, interaction.user, interaction.guild.me, self.bot.db)
         if problem:
             await interaction.response.send_message(f"Can't use that role for verification: {problem}", ephemeral=True)
             return

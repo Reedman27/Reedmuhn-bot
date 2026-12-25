@@ -59,11 +59,17 @@ def load_or_create_secret_key() -> str:
     secret_path = Path(DB_PATH).parent / "webui_secret_key"
     secret_path.parent.mkdir(parents=True, exist_ok=True)
     if secret_path.exists():
-        return secret_path.read_text().strip()
+        key = secret_path.read_text().strip()
+        # An empty or cut-off file (full disk, interrupted copy) would sign
+        # sessions with a key anyone could guess. Make a new one instead;
+        # people just have to log in again.
+        if len(key) >= 32:
+            return key
     key = secrets.token_hex(32)
     # Private from the start: creating it first and restricting it after leaves
     # a moment where others on the machine could read it.
     with open(os.open(secret_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
+        os.fchmod(handle.fileno(), 0o600)  # also when replacing an existing file
         handle.write(key)
     return key
 
@@ -125,7 +131,7 @@ async def security_headers_and_origin_check(request: Request, call_next):
     # every rendered HTML POST form below, so templates do not need to duplicate
     # security-sensitive boilerplate. Non-form clients may use X-CSRF-Token.
     state_changing = request.method in {"POST", "PUT", "PATCH", "DELETE"}
-    if request.method == "GET" and not request.url.path.startswith("/static/") and request.url.path != "/healthz":
+    if request.method == "GET" and not request.scope["path"].startswith("/static/") and request.scope["path"] != "/healthz":
         request.session.setdefault("_csrf_token", secrets.token_urlsafe(32))
 
     def reject_request(message: str, status_code: int = 403):
@@ -140,7 +146,7 @@ async def security_headers_and_origin_check(request: Request, call_next):
         # Preserve the existing exact-origin defense for authenticated dashboard
         # actions. Login is still protected by a session-bound token, but isn't
         # subject to proxy-origin assumptions that may otherwise break login.
-        if request.url.path != "/login":
+        if request.scope["path"] != "/login":
             origin = request.headers.get("origin")
             referer = request.headers.get("referer")
             supplied = origin or referer
@@ -251,7 +257,7 @@ async def security_headers_and_origin_check(request: Request, call_next):
         response.headers["content-length"] = str(len(secured_body))
         response.headers.setdefault("Cache-Control", "private, no-store")
 
-    if request.url.path.startswith("/static/"):
+    if request.scope["path"].startswith("/static/"):
         # Revalidate every time (a cheap 304 via the ETag). Without this,
         # browsers guess how long to keep CSS/JS and can pair an old
         # stylesheet with new page HTML for hours after an update.
@@ -265,14 +271,14 @@ async def security_headers_and_origin_check(request: Request, call_next):
     # session makes, beyond login itself (which is logged separately in
     # login_submit) and static assets. Best-effort - a logging failure
     # should never break the actual request.
-    if request.method == "POST" and request.url.path not in ("/login",) and is_authed(request):
+    if request.method == "POST" and request.scope["path"] not in ("/login",) and is_authed(request):
         try:
             guild_id = None
-            parts = request.url.path.split("/")
+            parts = request.scope["path"].split("/")
             if len(parts) >= 3 and parts[1] == "guild":
                 guild_id = int(parts[2])
             actor_id, actor_name = _current_identity(request)
-            db.record_webui_action(guild_id, _client_ip(request), request.method, request.url.path,
+            db.record_webui_action(guild_id, _client_ip(request), request.method, request.scope["path"],
                                    response.status_code, actor_id, actor_name)
         except Exception:
             pass
@@ -509,6 +515,7 @@ async def _fetch_guild_access(session_id: str) -> Optional[list[dict]]:
                 "id": gid_raw, "name": str(guild.get("name", "")),
                 "level": level, "can_grant": can_grant,
                 "owner": guild.get("owner") is True,
+                "admin": guild.get("owner") is True or bool(permissions & 0x8),
             })
     return accessible
 
@@ -525,7 +532,7 @@ async def discord_guild_access(request: Request) -> list[dict]:
     if not isinstance(session_id, str):
         return []
     if _is_local_admin(request):
-        return [{"id": str(gid), "name": name, "level": "full", "can_grant": True, "owner": True}
+        return [{"id": str(gid), "name": name, "level": "full", "can_grant": True, "owner": True, "admin": True}
                 for gid, name in db.list_bot_guilds()]
 
     cached = _guild_cache.get(session_id)
@@ -573,10 +580,14 @@ async def _revoke_discord_tokens(access_token: str, refresh_token: str) -> None:
 
 
 async def require_auth(request: Request):
-    """Require Discord OAuth and enforce per-user Manage Server access."""
+    """Require Discord OAuth and enforce per-user Manage Server access.
+
+    Uses the path that was actually routed. ``request.url`` is rebuilt from the
+    Host header, which the client controls, so older Starlette versions could
+    be tricked into checking a different server than the one being opened."""
     if not is_authed(request):
         return RedirectResponse("/login", status_code=303)
-    parts = request.url.path.split("/", 3)
+    parts = request.scope["path"].split("/", 3)
     if len(parts) >= 3 and parts[1] == "guild":
         try:
             guild_id = int(parts[2])
@@ -592,6 +603,7 @@ async def require_auth(request: Request):
         # The Discord owner of this server (or the development password
         # login, which operates the whole instance).
         request.state.is_guild_owner = bool(entry.get("owner"))
+        request.state.is_administrator = bool(entry.get("admin"))
         if request.state.guild_level == "staff":
             rest = parts[3] if len(parts) > 3 else ""
             section, _, sub = rest.partition("/")
@@ -627,6 +639,19 @@ def parse_message_reference(raw: str) -> tuple[Optional[int], Optional[int]]:
     return None, None
 
 
+def parse_id(raw) -> Optional[int]:
+    """A Discord ID from an optional form field, or None if it's empty or junk."""
+    raw = str(raw or "").strip()
+    return int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 19 else None
+
+
+@app.exception_handler(OverflowError)
+async def _number_too_large(request: Request, exc: OverflowError):
+    """A number bigger than SQLite can hold, in a form or an address. Bad
+    input, not a server error."""
+    return PlainTextResponse("That number is too large.", status_code=400)
+
+
 def validate_role(guild_id: int, role_id: int) -> bool:
     return any(rid == role_id for rid, _name, _pos in db.list_bot_roles(guild_id))
 
@@ -634,13 +659,15 @@ def validate_role(guild_id: int, role_id: int) -> bool:
 def auto_grant_role_problems(guild_id: int) -> dict[int, str]:
     """{role_id: reason} for cached roles the bot must not hand out
     automatically (reaction roles, verification, autorole): @everyone,
-    integration-managed roles, and roles with moderation/admin permissions.
+    integration-managed roles, roles with moderation/admin permissions, and
+    Bot Manager / Anti-Nuke moderator roles.
     See core/roles.py. The bot re-checks with live data before granting."""
-    from core.roles import cached_role_problem
+    from core.roles import cached_role_problem, staff_role_ids
 
     problems = {}
+    staff_roles = staff_role_ids(db, guild_id)
     for row in db.list_bot_roles_full(guild_id):
-        problem = cached_role_problem(guild_id, row)
+        problem = cached_role_problem(guild_id, row, staff_roles)
         if problem:
             problems[row[0]] = problem
     return problems

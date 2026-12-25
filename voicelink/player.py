@@ -65,7 +65,8 @@ if TYPE_CHECKING:
 async def connect_channel(ctx: Union[commands.Context, Interaction], channel: VoiceChannel = None):
     texts = await LangHandler.get_lang(ctx.guild.id, "voice.connection.noChannel", "voice.connection.noPermission")
     try:
-        channel = channel or ctx.author.voice.channel if isinstance(ctx, commands.Context) else ctx.user.voice.channel
+        if channel is None:
+            channel = (ctx.author if isinstance(ctx, commands.Context) else ctx.user).voice.channel
     except:
         raise VoicelinkException(texts[0])
 

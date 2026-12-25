@@ -6,6 +6,7 @@
 {% set q = request.query_params %}
 {% if q.get('saved') %}<p class="success">Anti-Nuke settings saved.</p>{% endif %}
 {% if 'owner_disable' in q.getlist('note') %}<p class="error">Anti-Nuke is still <strong>on</strong>: only the server owner can turn it off.</p>{% endif %}
+{% if 'owner_loosen' in q.getlist('note') %}<p class="error">Some settings were kept as they were: while Anti-Nuke is on, only the server owner can make it less strict.</p>{% endif %}
 {% if 'owner_exempt' in q.getlist('note') %}<p class="error">Exemptions were not changed: only the server owner can change who Anti-Nuke ignores.</p>{% endif %}
 {% if q.get('error') == 'punishment' %}<p class="error">Choose one of the listed punishments. Nothing was saved.</p>{% endif %}
 {% if not cfg.enabled %}<section class="card notice"><p><strong>Anti-Nuke is off.</strong> Nothing below takes effect until you turn it on.</p></section>{% endif %}
@@ -14,7 +15,7 @@
 <section class="card">
     <h2>Protection</h2>
     <label><input type="checkbox" name="enabled" value="on" {% if cfg.enabled %}checked{% endif %}> Anti-Nuke is on</label>
-    {% if not is_owner %}<p class="hint">Only the server owner can turn it off once it's on.</p>{% endif %}
+    {% if not is_owner %}<p class="hint">Once it's on, only the server owner can turn it off or make it less strict.</p>{% endif %}
     <label>When someone trips it
         <select name="punishment">
         {% for value, label in punishments.items() %}<option value="{{ value }}" {% if cfg.default_punishment == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -30,13 +31,13 @@
 
 <section class="card">
     <h2>What counts</h2>
-    <p class="hint">Each kind of action is counted separately for each person. Actions Reedmuhn itself does (including dashboard and slash-command bans) and actions by the server owner are never counted.</p>
+    <p class="hint">Each kind of action is counted separately for each person. Bans and kicks made through Reedmuhn (slash commands or this dashboard) count for the person who asked for them. Reedmuhn's own AutoMod punishments and actions by the server owner are never counted.</p>
     <div class="form-grid">
         <label>Time window (seconds)<input type="number" name="window_seconds" min="1" max="3600" value="{{ cfg.window_seconds }}"></label>
         <label>Deletions, webhooks or bot adds that trigger it<input type="number" name="threshold" min="1" max="50" value="{{ cfg.threshold }}"></label>
         <label>Bans or kicks that trigger it<input type="number" name="member_action_threshold" min="1" max="100" value="{{ cfg.member_action_threshold }}"></label>
     </div>
-    <p class="hint">Example with your settings: {{ cfg.threshold }} channel deletions by one person within {{ cfg.window_seconds }} seconds triggers it, and so do {{ cfg.member_action_threshold }} bans through Discord's own menu. Bans and kicks have a higher limit because moderators often remove several raiders at once.</p>
+    <p class="hint">Example with your settings: {{ cfg.threshold }} channel deletions by one person within {{ cfg.window_seconds }} seconds triggers it, and so do {{ cfg.member_action_threshold }} bans. Bans and kicks have a higher limit because moderators often remove several raiders at once.</p>
     <fieldset><legend>Watch for</legend>
     {% for key, label in action_labels.items() %}
         <label><input type="checkbox" name="watch_{{ key }}" value="on" {% if key in cfg.watched_actions %}checked{% endif %}> {{ label }}</label>

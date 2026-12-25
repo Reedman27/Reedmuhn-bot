@@ -15,8 +15,11 @@ COPY . .
 # docker-compose.yml) so the database survives container recreation/updates.
 VOLUME ["/app/data"]
 
+# The app's own code stays owned by root, so a bug in the app can't be used to
+# rewrite it. Only the data folder is writable by the user the app runs as.
 RUN useradd --create-home --shell /usr/sbin/nologin appuser \
-    && chown -R appuser:appuser /app
+    && mkdir -p /app/data \
+    && chown appuser:appuser /app/data
 
 # Fix ownership of the mounted /app/data volume before dropping to appuser -
 # it's mounted from the host and may not match appuser's UID (a fresh dir,

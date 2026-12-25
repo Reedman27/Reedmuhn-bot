@@ -62,6 +62,8 @@ async def add_custom_command(request: Request, guild_id: int, trigger: str = For
     response = response.strip()
     if not trigger or not response or len(trigger) > 100 or len(response) > 2000:
         return RedirectResponse(f"/guild/{guild_id}/commands?error=invalid", status_code=303)
+    if db.guild_limit_reached("custom_commands", guild_id, trigger=trigger):
+        return RedirectResponse(f"/guild/{guild_id}/commands?error=limit", status_code=303)
     db.add_custom_command(guild_id, trigger, response)
     return RedirectResponse(f"/guild/{guild_id}/commands?flash=saved", status_code=303)
 

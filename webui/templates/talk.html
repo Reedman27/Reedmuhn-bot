@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Talk as the bot</h1>
 <section class="card">
-    <p class="hint">Messages are placed into a durable outbox and delivered by Reedmuhn. The page only says <strong>queued</strong> when the message has been safely stored; delivery is confirmed separately below.</p>
+    <p class="hint">Messages are placed into a durable outbox and delivered by Reedmuhn. The page only says <strong>queued</strong> when the message has been safely stored; delivery is confirmed separately below. You need to be able to send messages in the channel in Discord yourself.</p>
     {% if request.query_params.get('queued') %}<p class="success">Message queued successfully. Outbox ID #{{ request.query_params.get('queued') }}.</p>{% endif %}
     {% if request.query_params.get('retried') %}<p class="success">Failed message #{{ request.query_params.get('retried') }} was placed back into the queue.</p>{% endif %}
     {% if request.query_params.get('delete_queued') %}<p class="success">Message #{{ request.query_params.get('delete_queued') }} will be deleted from Discord shortly.</p>{% endif %}

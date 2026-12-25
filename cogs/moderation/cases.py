@@ -14,7 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.utils import fit_lines, manager_or_permission
+from core.utils import fit_lines, manager_or_permission, own_record_problem
 
 CASE_ACTION_LABELS = {
     "warn": "Warn",
@@ -41,6 +41,13 @@ class Cases(commands.Cog):
     notes = app_commands.Group(name="notes", description="Private staff notes on a member", default_permissions=discord.Permissions(moderate_members=True))
 
     # ---- /case ----
+
+    async def _refuse_own_record(self, interaction: discord.Interaction, case_number: int) -> bool:
+        user_id = self.bot.db.get_case_user_id(interaction.guild.id, case_number)
+        problem = own_record_problem(interaction.user, user_id) if user_id is not None else None
+        if problem:
+            await interaction.response.send_message(problem, ephemeral=True)
+        return problem is not None
 
     @case.command(name="view", description="View a single case by number")
     @app_commands.describe(case_number="The case number, e.g. 12")
@@ -104,6 +111,8 @@ class Cases(commands.Cog):
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
 
+        if await self._refuse_own_record(interaction, case_number):
+            return
         ok = self.bot.db.edit_case_reason(interaction.guild.id, case_number, reason)
         if not ok:
             await interaction.response.send_message(f"No case #{case_number} here.", ephemeral=True)
@@ -119,6 +128,8 @@ class Cases(commands.Cog):
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
 
+        if await self._refuse_own_record(interaction, case_number):
+            return
         ok = self.bot.db.void_case(interaction.guild.id, case_number, True)
         if not ok:
             await interaction.response.send_message(f"No case #{case_number} here.", ephemeral=True)

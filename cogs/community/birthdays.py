@@ -272,16 +272,18 @@ class Birthdays(commands.Cog):
             if not due:
                 continue
 
-            channel = self.bot.get_channel(channel_id)
+            guild = self.bot.get_guild(guild_id)
+            if guild is None:
+                continue
+            channel = guild.get_channel(channel_id)
             if channel is None:
                 try:
-                    channel = await self.bot.fetch_channel(channel_id)
-                except discord.HTTPException:
+                    channel = await guild.fetch_channel(channel_id)
+                except (discord.HTTPException, discord.InvalidData):
                     continue
 
-            guild = self.bot.get_guild(guild_id)
             for user_id in due:
-                if guild is not None and guild.get_member(user_id) is None:
+                if guild.get_member(user_id) is None:
                     continue  # they left the server
                 try:
                     await channel.send(f"🎉 Happy birthday, <@{user_id}>! 🎂")

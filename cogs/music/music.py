@@ -44,10 +44,15 @@ from voicelink.filters import Filters
 from voicelink.lyrics import LYRICS_PLATFORMS
 from voicelink.pool import NodePool
 from voicelink.exceptions import NodeCreationError, VoicelinkException
-from core.utils import fit_lines
+from core.utils import fit_lines, on_cooldown
 from voicelink.utils import format_ms, format_to_ms
 
 logger = logging.getLogger("music")
+
+Query = app_commands.Range[str, 1, 500]
+PlaylistName = app_commands.Range[str, 1, 80]
+LOOKUP_COOLDOWN_SECONDS = 3
+NO_PINGS = discord.AllowedMentions.none()  # titles come from the internet
 
 
 # Lavalink supervisor tuning. The retry loop is unbounded on purpose - a
@@ -365,6 +370,19 @@ class Music(commands.Cog, name="Music"):
         return True
 
     @staticmethod
+    def _error_text(exc: Exception) -> str:
+        """What the player may be told. Other errors can hold internals such as
+        the Lavalink address, so those only go to the log."""
+        if isinstance(exc, (VoicelinkException, app_commands.CheckFailure)):
+            return str(exc)[:1000]
+        return "Something went wrong. Try again in a moment; if it keeps happening, tell the bot owner."
+
+    async def _lookup_cooldown(self, interaction: discord.Interaction) -> bool:
+        """Every lookup makes Lavalink (or a lyrics site) do work for one shared
+        IP address, which gets blocked if members can flood it."""
+        return await on_cooldown(self.bot, interaction, "music_lookup", LOOKUP_COOLDOWN_SECONDS)
+
+    @staticmethod
     async def _send_error(interaction: discord.Interaction, message: str):
         if interaction.response.is_done():
             await interaction.followup.send(f"❌ {message}", ephemeral=True)
@@ -395,7 +413,9 @@ class Music(commands.Cog, name="Music"):
 
     @music.command(name="play", description="Play a song, URL, or playlist")
     @app_commands.describe(query="Song name, URL, or playlist URL", start="Start time such as 1:20", end="Optional end time")
-    async def play(self, interaction: discord.Interaction, query: str, start: str = "0", end: str = "0"):
+    async def play(self, interaction: discord.Interaction, query: Query, start: str = "0", end: str = "0"):
+        if await self._lookup_cooldown(interaction):
+            return
         await interaction.response.defer()
         try:
             guild = self._guild(interaction)
@@ -420,17 +440,19 @@ class Music(commands.Cog, name="Music"):
                 msg = f"🎵 **[{track.title}]({track.uri})** — `{track.formatted_length}`"
                 if position and player.is_playing:
                     msg += f" • queue position **{position}**"
-            await interaction.followup.send(msg)
+            await interaction.followup.send(msg[:2000], allowed_mentions=NO_PINGS)
             if not player.is_playing:
                 await player.do_next()
         except Exception as exc:
             logger.exception("Music play failed")
-            await self._send_error(interaction, str(exc)[:1000])
+            await self._send_error(interaction, self._error_text(exc))
 
     @music.command(name="search", description="Search for music without immediately playing it")
     @app_commands.describe(query="What to search for", platform="Search platform")
     @app_commands.choices(platform=[app_commands.Choice(name=x.display_name, value=x.name.lower()) for x in SearchType])
-    async def search(self, interaction: discord.Interaction, query: str, platform: app_commands.Choice[str] | None = None):
+    async def search(self, interaction: discord.Interaction, query: Query, platform: app_commands.Choice[str] | None = None):
+        if await self._lookup_cooldown(interaction):
+            return
         await interaction.response.defer(ephemeral=True)
         try:
             node = NodePool.get_node()
@@ -444,7 +466,8 @@ class Music(commands.Cog, name="Music"):
             lines = [f"**{i}.** [{t.title}]({t.uri}) — `{t.formatted_length}` — {t.author}" for i, t in enumerate(tracks[:10], 1)]
             await interaction.followup.send("🔎 **Search results**\n" + fit_lines(lines), ephemeral=True)
         except Exception as exc:
-            await self._send_error(interaction, str(exc)[:1000])
+            logger.warning("Music search failed: %s", exc)
+            await self._send_error(interaction, self._error_text(exc))
 
     @music.command(name="nowplaying", description="Show the currently playing song")
     async def nowplaying(self, interaction: discord.Interaction):
@@ -472,7 +495,7 @@ class Music(commands.Cog, name="Music"):
             lines.append(f"`{i:02}` [{track.title}]({track.uri}) — `{track.formatted_length}` — {track.requester.mention if track.requester else 'unknown'}")
         if not lines:
             lines.append("The queue is empty.")
-        await interaction.response.send_message("🎶 **Queue**\n" + fit_lines(lines))
+        await interaction.response.send_message("🎶 **Queue**\n" + fit_lines(lines), allowed_mentions=NO_PINGS)
 
     @music.command(name="pause", description="Pause the current track")
     async def pause(self, interaction: discord.Interaction):
@@ -490,9 +513,16 @@ class Music(commands.Cog, name="Music"):
         await player.set_pause(False, interaction.user)
         await interaction.response.send_message("▶️ Resumed.")
 
+    @staticmethod
+    async def _stop_repeating_track(player: voicelink.Player) -> None:
+        """With "repeat this track" on, moving to another track plays the same
+        one again, so turn it off first (the player's buttons do too)."""
+        if player.queue._repeat.mode == LoopType.TRACK:
+            await player.set_repeat(LoopType.OFF)
+
     @music.command(name="skip", description="Skip to the next track or a queue position")
     @app_commands.describe(index="Optional 1-based queue position")
-    async def skip(self, interaction: discord.Interaction, index: int = 0):
+    async def skip(self, interaction: discord.Interaction, index: app_commands.Range[int, 0, 10000] = 0):
         player = await self._require_player(interaction)
         if not await self._authorize_player_control(
             interaction, player, action="skip", allow_vote=index <= 0, allow_requester=index <= 0
@@ -500,16 +530,25 @@ class Music(commands.Cog, name="Music"):
             return
         if index > 0:
             player.queue.skipto(index)
+        await self._stop_repeating_track(player)
         await player.stop()
         await interaction.response.send_message("⏭️ Skipped." if index <= 0 else f"⏭️ Jumped to queue position **{index}**.")
 
     @music.command(name="back", description="Play the previous track")
-    async def back(self, interaction: discord.Interaction, index: int = 1):
+    @app_commands.describe(index="How many tracks to go back")
+    async def back(self, interaction: discord.Interaction, index: app_commands.Range[int, 1, 10000] = 1):
         player = await self._require_player(interaction)
-        if not await self._authorize_player_control(interaction, player, action="back", allow_vote=True):
+        # Like /music skip: a vote moves one track, more than that needs the DJ.
+        if not await self._authorize_player_control(interaction, player, action="back", allow_vote=index == 1):
             return
-        player.queue.back(index)
-        await player.stop()
+        # The queue already points past the playing track, so that one counts too.
+        playing = player.is_playing
+        player.queue.backto(index + 1 if playing else index)
+        await self._stop_repeating_track(player)
+        if playing:
+            await player.stop()
+        else:
+            await player.do_next()
         await interaction.response.send_message(f"⏮️ Went back **{index}** track(s).")
 
     @music.command(name="seek", description="Seek within the current track")
@@ -520,7 +559,7 @@ class Music(commands.Cog, name="Music"):
             return
         value = format_to_ms(position)
         await player.seek(value, interaction.user)
-        await interaction.response.send_message(f"⏩ Seeked to **{position}**.")
+        await interaction.response.send_message(f"⏩ Seeked to **{position[:20]}**.", allowed_mentions=NO_PINGS)
 
     @music.command(name="forward", description="Move forward in the current track")
     async def forward(self, interaction: discord.Interaction, position: str = "10"):
@@ -528,7 +567,7 @@ class Music(commands.Cog, name="Music"):
         if not await self._authorize_player_control(interaction, player, action="forward"):
             return
         await player.seek(min(player.position + format_to_ms(position), player.current.length), interaction.user)
-        await interaction.response.send_message(f"⏩ Forwarded **{position}**.")
+        await interaction.response.send_message(f"⏩ Forwarded **{position[:20]}**.", allowed_mentions=NO_PINGS)
 
     @music.command(name="rewind", description="Move backward in the current track")
     async def rewind(self, interaction: discord.Interaction, position: str = "10"):
@@ -536,7 +575,7 @@ class Music(commands.Cog, name="Music"):
         if not await self._authorize_player_control(interaction, player, action="rewind"):
             return
         await player.seek(max(player.position - format_to_ms(position), 0), interaction.user)
-        await interaction.response.send_message(f"⏪ Rewound **{position}**.")
+        await interaction.response.send_message(f"⏪ Rewound **{position[:20]}**.", allowed_mentions=NO_PINGS)
 
     @music.command(name="replay", description="Restart the current track")
     async def replay(self, interaction: discord.Interaction):
@@ -571,7 +610,8 @@ class Music(commands.Cog, name="Music"):
 
     @music.command(name="remove", description="Remove a track or range from the queue")
     @app_commands.describe(position1="First queue position", position2="Optional last queue position")
-    async def remove(self, interaction: discord.Interaction, position1: int, position2: int | None = None):
+    async def remove(self, interaction: discord.Interaction, position1: app_commands.Range[int, 1, 10000],
+                     position2: app_commands.Range[int, 1, 10000] | None = None):
         player = await self._require_player(interaction)
         if not await self._authorize_player_control(interaction, player, action="remove"):
             return
@@ -617,7 +657,10 @@ class Music(commands.Cog, name="Music"):
 
     @music.command(name="lyrics", description="Fetch lyrics for the current or searched song")
     @app_commands.describe(title="Optional title", artist="Optional artist")
-    async def lyrics(self, interaction: discord.Interaction, title: str = "", artist: str = ""):
+    async def lyrics(self, interaction: discord.Interaction, title: app_commands.Range[str, 0, 200] = "",
+                     artist: app_commands.Range[str, 0, 200] = ""):
+        if await self._lookup_cooldown(interaction):
+            return
         await interaction.response.defer()
         if not title:
             player = self._player(interaction.guild)
@@ -659,7 +702,7 @@ class Music(commands.Cog, name="Music"):
 
     @music.command(name="effect-clear", description="Remove one audio effect or reset all effects")
     @app_commands.describe(effect="Optional effect tag; omit to clear all")
-    async def effect_clear(self, interaction: discord.Interaction, effect: str = None):
+    async def effect_clear(self, interaction: discord.Interaction, effect: app_commands.Range[str, 1, 50] = None):
         player = await self._require_player(interaction)
         if not await self._authorize_player_control(interaction, player, action="effect_clear"):
             return
@@ -673,7 +716,9 @@ class Music(commands.Cog, name="Music"):
 
     @playlist.command(name="create", description="Create a personal playlist")
     @app_commands.describe(name="Playlist name", link="Optional playlist URL to import")
-    async def playlist_create(self, interaction: discord.Interaction, name: str, link: str = None):
+    async def playlist_create(self, interaction: discord.Interaction, name: PlaylistName, link: app_commands.Range[str, 1, 500] = None):
+        if await self._lookup_cooldown(interaction):
+            return
         # Importing can take longer than the 3 seconds Discord allows for a
         # first reply; same for add and play below.
         await interaction.response.defer()
@@ -698,7 +743,7 @@ class Music(commands.Cog, name="Music"):
                 logger.warning("Playlist link import failed for user %s: %s", interaction.user.id, exc)
                 note = " I couldn't import that link, so it's empty."
         await SQLiteMusicDB.update_user(interaction.user.id, {"$set": {f"playlist.{new_id}": playlists[new_id]}})
-        await interaction.followup.send(f"📂 Created playlist **{name[:80]}**.{note}")
+        await interaction.followup.send(f"📂 Created playlist **{name[:80]}**.{note}", allowed_mentions=NO_PINGS)
 
     @playlist.command(name="list", description="List your saved playlists")
     async def playlist_list(self, interaction: discord.Interaction):
@@ -709,18 +754,20 @@ class Music(commands.Cog, name="Music"):
 
     @playlist.command(name="delete", description="Delete one of your playlists")
     @app_commands.describe(name="Exact playlist name")
-    async def playlist_delete(self, interaction: discord.Interaction, name: str):
+    async def playlist_delete(self, interaction: discord.Interaction, name: PlaylistName):
         user = await SQLiteMusicDB.get_user(interaction.user.id, need_copy=True)
         playlists = user.get("playlist", {})
         target = next((pid for pid, p in playlists.items() if p.get("name", "").casefold() == name.casefold() and pid != "200"), None)
         if target is None:
             return await self._send_error(interaction, "I couldn't find that playlist (the Favourite playlist cannot be deleted).")
         await SQLiteMusicDB.update_user(interaction.user.id, {"$unset": {f"playlist.{target}": ""}})
-        await interaction.response.send_message(f"🗑️ Deleted **{name}**.")
+        await interaction.response.send_message(f"🗑️ Deleted **{name}**.", allowed_mentions=NO_PINGS)
 
     @playlist.command(name="add", description="Add a song to one of your playlists")
     @app_commands.describe(name="Exact playlist name", query="Song name or URL")
-    async def playlist_add(self, interaction: discord.Interaction, name: str, query: str):
+    async def playlist_add(self, interaction: discord.Interaction, name: PlaylistName, query: Query):
+        if await self._lookup_cooldown(interaction):
+            return
         await interaction.response.defer()
         user = await SQLiteMusicDB.get_user(interaction.user.id, need_copy=True)
         playlists = user.get("playlist", {})
@@ -741,11 +788,13 @@ class Music(commands.Cog, name="Music"):
         await SQLiteMusicDB.update_user(interaction.user.id, {"$set": {f"playlist.{target_id}.tracks": updated}})
         what = f"**{tracks[0].title}**" if len(tracks) == 1 else f"**{len(new)}** track(s)"
         full = f" It's full now, so {len(tracks) - len(new)} didn't fit." if len(new) < len(tracks) else ""
-        await interaction.followup.send(f"➕ Added {what} to **{name}**.{full}"[:2000])
+        await interaction.followup.send(f"➕ Added {what} to **{name}**.{full}"[:2000], allowed_mentions=NO_PINGS)
 
     @playlist.command(name="play", description="Play a saved playlist")
     @app_commands.describe(name="Exact playlist name")
-    async def playlist_play(self, interaction: discord.Interaction, name: str):
+    async def playlist_play(self, interaction: discord.Interaction, name: PlaylistName):
+        if await self._lookup_cooldown(interaction):
+            return
         await interaction.response.defer()
         player = self._player(interaction.guild) or await voicelink.connect_channel(interaction)
         if not self._in_player_channel(interaction, player):
@@ -767,7 +816,7 @@ class Music(commands.Cog, name="Music"):
         await player.add_track(resolved)
         if not player.is_playing:
             await player.do_next()
-        await interaction.followup.send(f"▶️ Loaded **{len(resolved)}** tracks from **{name}**.")
+        await interaction.followup.send(f"▶️ Loaded **{len(resolved)}** tracks from **{name}**.", allowed_mentions=NO_PINGS)
 
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         # discord.py runs the tree-wide handler (bot.py) after this one; this
@@ -778,7 +827,7 @@ class Music(commands.Cog, name="Music"):
         if isinstance(error, app_commands.CommandInvokeError):
             error = error.original
         logger.exception("Unhandled music command error", exc_info=error)
-        await self._send_error(interaction, str(error)[:1000])
+        await self._send_error(interaction, self._error_text(error))
 
 
 async def setup(bot: commands.Bot):

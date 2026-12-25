@@ -20,11 +20,12 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from core.utils import manager_or_permission
+from core.utils import manager_or_permission, on_cooldown
 
 logger = logging.getLogger("tickets")
 
 NOT_SET_UP = "Tickets aren't set up on this server yet. An admin can do it with `/ticket setup`."
+OPEN_COOLDOWN_SECONDS = 120
 CATEGORY_CHANNEL_LIMIT = 50  # Discord's own
 
 
@@ -235,6 +236,9 @@ class Tickets(commands.Cog, name="Tickets"):
                 f"The ticket category is full (Discord allows {CATEGORY_CHANNEL_LIMIT} channels). "
                 "Please ask staff to delete some closed tickets.", ephemeral=True)
             return
+        # Every ticket makes a channel and pings the support role.
+        if await on_cooldown(self.bot, interaction, "ticket", OPEN_COOLDOWN_SECONDS):
+            return
 
         overwrites = {
             interaction.guild.default_role: discord.PermissionOverwrite(view_channel=False),
@@ -346,6 +350,8 @@ class Tickets(commands.Cog, name="Tickets"):
         if row is None:
             return "That ticket no longer exists."
         _id, ticket_guild_id, channel_id, opener_id, subject, status = row
+        if ticket_guild_id != guild.id:
+            return "That ticket no longer exists."
         if status != "open":
             return None  # already closed elsewhere - not an error, just nothing to do
 

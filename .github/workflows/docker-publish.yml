@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+  # Pull requests are tested too, but nothing is published from them.
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -38,15 +40,17 @@ jobs:
         run: |
           node --check webui/static/dashboard-layout-init.js
           node --check webui/static/dashboard-layouts.js
+          node --check webui/static/theme.js
 
       - name: Compile Python modules
-        run: python -m compileall -q cogs webui
+        run: python -m compileall -q bot.py cogs core voicelink webui
 
       - name: Run WebUI tests
         run: python -m pytest -q webui/tests
 
   build-and-push:
     needs: test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
 
     steps:

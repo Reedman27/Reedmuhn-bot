@@ -34,6 +34,9 @@ class CustomCommands(commands.Cog):
         if not response.strip():
             await interaction.response.send_message("The response can't be only spaces.", ephemeral=True)
             return
+        if self.bot.db.guild_limit_reached("custom_commands", interaction.guild.id, trigger=trigger):
+            await interaction.response.send_message("This server already has the maximum number of custom commands. Remove one first.", ephemeral=True)
+            return
         self.bot.db.add_custom_command(interaction.guild.id, trigger, response)
         await interaction.response.send_message(
             f"Added. When someone's whole message is `{trigger}`, I'll reply with:\n{response}"[:2000],
@@ -53,7 +56,7 @@ class CustomCommands(commands.Cog):
             trigger = next((t for t in saved if t.lower() == trigger.lower()), trigger)
         removed = self.bot.db.remove_custom_command(interaction.guild.id, trigger)
         msg = f"Removed `{trigger}`" if removed else f"No custom command called `{trigger}`"
-        await interaction.response.send_message(msg)
+        await interaction.response.send_message(msg[:2000], allowed_mentions=discord.AllowedMentions.none())
 
     @customcommand.command(name="list", description="List this server's custom commands")
     async def listcommands(self, interaction: discord.Interaction):
@@ -79,6 +82,8 @@ class CustomCommands(commands.Cog):
         now = time.monotonic()
         if now - self._trigger_cooldowns.get(key, 0) < self.TRIGGER_COOLDOWN_SECONDS:
             return  # cooldown active - ignore silently rather than reply with an error, to avoid adding to the spam
+        if len(self._trigger_cooldowns) > 1000:
+            self._trigger_cooldowns = {k: t for k, t in self._trigger_cooldowns.items() if now - t < self.TRIGGER_COOLDOWN_SECONDS}
         self._trigger_cooldowns[key] = now
 
         try:

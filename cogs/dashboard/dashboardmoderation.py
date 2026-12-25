@@ -134,6 +134,8 @@ class DashboardModeration(commands.Cog):
                     self.bot.db.complete_purge_request(request_id, error)
                     continue
                 _requester, error = await check_requester(self.bot.db, channel.guild, requested_by, "manage_messages")
+                if error is None and _requester is not None and not channel.permissions_for(_requester).view_channel:
+                    error = "Not applied: you can't see that channel in Discord, so you can't delete messages in it."
                 if error:
                     self.bot.db.complete_purge_request(request_id, error)
                     continue
@@ -322,15 +324,19 @@ class DashboardModeration(commands.Cog):
             if hierarchy_error:
                 return f"Can't {MOD_ACTION_VERBS[action]} that member - {hierarchy_error}"
 
-        if action == "ban":
-            return await self._ban(guild, user_id, reason)
-        if action == "tempban":
-            return await self._tempban(guild, user_id, duration_seconds, reason)
+        if action in {"ban", "tempban", "kick"}:
+            if action == "ban":
+                error = await self._ban(guild, user_id, reason)
+            elif action == "tempban":
+                error = await self._tempban(guild, user_id, duration_seconds, reason)
+            else:
+                error = await self._kick(guild, member, reason)
+            if error is None and requested_by and source != "escalation":
+                await self._count_for_antinuke(guild, requested_by, "kick" if action == "kick" else "ban")
+            return error
         if action == "unban":
             return await self._unban(guild, user_id, reason)
 
-        if action == "kick":
-            return await self._kick(guild, member, reason)
         if action == "timeout":
             return await self._timeout(guild, member, duration_seconds, reason)
         if action == "untimeout":
@@ -341,6 +347,16 @@ class DashboardModeration(commands.Cog):
             return await self._unmute_role(guild, member, reason)
 
         return f"Unknown mod action {action!r}."
+
+    async def _count_for_antinuke(self, guild: discord.Guild, requested_by: int, action_key: str) -> None:
+        antinuke = self.bot.get_cog("AntiNuke")
+        if antinuke is None:
+            return
+        try:
+            await antinuke.record_staff_action(guild, requested_by, action_key)
+        except Exception:
+            # The ban already happened; a failure here must not report it as failed.
+            logger.exception("anti-nuke: couldn't count a %s by %s in guild %s", action_key, requested_by, guild.id)
 
     async def _ban(self, guild: discord.Guild, user_id: int, reason: str) -> str | None:
         try:

@@ -88,7 +88,7 @@ class StickyRoles(commands.Cog):
             # auto_grant_problem also skips roles with moderation/admin
             # permissions: otherwise a kicked compromised staff account (or
             # one Anti-Nuke removed) gets its powers back just by rejoining.
-            if role is not None and role not in member.roles and auto_grant_problem(role, bot_member) is None:
+            if role is not None and role not in member.roles and auto_grant_problem(role, bot_member, self.bot.db) is None:
                 roles.append(role)
 
         if roles:

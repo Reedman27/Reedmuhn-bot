@@ -119,6 +119,8 @@ async def add_extras_twitch(request: Request, guild_id: int, username: str = For
         return RedirectResponse(f"/guild/{guild_id}/twitch?error=twitchuser", status_code=303)
     if not validate_channel(guild_id, channel_id, ("text",)):
         return RedirectResponse(f"/guild/{guild_id}/twitch?error=twitchchannel", status_code=303)
+    if db.guild_limit_reached("extras_twitch", guild_id, username=username.lower()):
+        return RedirectResponse(f"/guild/{guild_id}/twitch?error=limit", status_code=303)
     db.upsert_extras_twitch(guild_id, username, channel_id)
     return RedirectResponse(f"/guild/{guild_id}/twitch?saved=1", status_code=303)
 
@@ -155,6 +157,8 @@ async def add_extras_feed(request: Request, guild_id: int, url: str = Form(...),
         return RedirectResponse(f"/guild/{guild_id}/feeds?error=feedurl", status_code=303)
     if not validate_channel(guild_id, channel_id, ("text",)):
         return RedirectResponse(f"/guild/{guild_id}/feeds?error=feedchannel", status_code=303)
+    if db.guild_limit_reached("extras_feeds", guild_id, url=url):
+        return RedirectResponse(f"/guild/{guild_id}/feeds?error=limit", status_code=303)
     db.upsert_extras_feed(guild_id, url, channel_id)
     return RedirectResponse(f"/guild/{guild_id}/feeds?saved=1", status_code=303)
 
@@ -247,8 +251,10 @@ async def set_extras_level_config_route(
 ):
     if (r := await require_auth(request)):
         return r
-    channel_id_int = int(channel_id) if channel_id and validate_channel(guild_id, int(channel_id), ("text",)) else None
-    db.set_extras_level_config(guild_id, bool(enabled), channel_id_int, message.strip() or "🎉 {user} reached **level {level}**!")
+    channel_id_int = parse_id(channel_id)
+    if channel_id_int and not validate_channel(guild_id, channel_id_int, ("text",)):
+        channel_id_int = None
+    db.set_extras_level_config(guild_id, bool(enabled), channel_id_int, message.strip()[:1000] or "🎉 {user} reached **level {level}**!")
     return RedirectResponse(f"/guild/{guild_id}/leveling?saved=1", status_code=303)
 
 
@@ -256,7 +262,7 @@ async def set_extras_level_config_route(
 async def add_extras_level_role(request: Request, guild_id: int, level: int = Form(...), role_id: int = Form(...)):
     if (r := await require_auth(request)):
         return r
-    if level < 1:
+    if not 1 <= level <= 10_000:
         return RedirectResponse(f"/guild/{guild_id}/leveling?error=levelrolelevel", status_code=303)
     if not validate_role(guild_id, role_id):
         return RedirectResponse(f"/guild/{guild_id}/leveling?error=role", status_code=303)

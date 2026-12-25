@@ -45,8 +45,25 @@ def _role_permission_value(role) -> int:
     return int(getattr(perms, "value", perms) or 0)
 
 
-def auto_grant_problem(role, bot_member=None) -> str | None:
+def staff_role_ids(db, guild_id: int) -> set[int]:
+    """Roles that carry power inside Reedmuhn itself: Bot Manager roles (they
+    pass every permission check on the bot's commands) and Anti-Nuke moderator
+    roles (their bans aren't counted). Discord shows no permission on them, so
+    the permission check alone would let a reaction role hand them out."""
+    if db is None:
+        return set()
+    return set(db.list_bot_manager_roles(guild_id)) | set(db.list_antinuke_mod_roles(guild_id))
+
+
+STAFF_ROLE_PROBLEM = (
+    "@{name} is a Bot Manager or Anti-Nuke moderator role, so it gives power over Reedmuhn. "
+    "Give it to people by hand instead."
+)
+
+
+def auto_grant_problem(role, bot_member=None, db=None) -> str | None:
     """Why the bot should not give this role out automatically, or None.
+    Pass ``db`` so roles that are powerful only inside Reedmuhn are caught too.
 
     Checked when a feature is configured *and* again each time the role is
     given, so a role that later gains a dangerous permission stops being
@@ -65,14 +82,17 @@ def auto_grant_problem(role, bot_member=None) -> str | None:
             f"@{name} has {', '.join(risky)}, which is too powerful to hand out automatically. "
             "Give it to people by hand instead."
         )
+    guild_id = getattr(getattr(role, "guild", None), "id", None)
+    if db is not None and guild_id is not None and role.id in staff_role_ids(db, guild_id):
+        return STAFF_ROLE_PROBLEM.format(name=name)
     return None
 
 
-def configure_grant_problem(role, actor, bot_member=None) -> str | None:
+def configure_grant_problem(role, actor, bot_member=None, db=None) -> str | None:
     """Like :func:`auto_grant_problem`, plus the check Discord's own UI does
     when someone gives out a role: it must be below their highest role
     (unless they own the server)."""
-    problem = auto_grant_problem(role, bot_member)
+    problem = auto_grant_problem(role, bot_member, db)
     if problem:
         return problem
     guild = getattr(actor, "guild", None)
@@ -82,7 +102,7 @@ def configure_grant_problem(role, actor, bot_member=None) -> str | None:
     return None
 
 
-def cached_role_problem(guild_id: int, role_row) -> str | None:
+def cached_role_problem(guild_id: int, role_row, staff_roles=()) -> str | None:
     """Dashboard version of :func:`auto_grant_problem`, for a row from
     ``Db.list_bot_roles_full`` ``(role_id, name, position, permissions, managed)``.
     The bot's own position isn't cached, so that check stays bot-side."""
@@ -94,4 +114,6 @@ def cached_role_problem(guild_id: int, role_row) -> str | None:
     risky = dangerous_permissions(permissions)
     if risky:
         return f"@{name} has {', '.join(risky)}, which is too powerful to hand out automatically."
+    if role_id in staff_roles:
+        return STAFF_ROLE_PROBLEM.format(name=name)
     return None

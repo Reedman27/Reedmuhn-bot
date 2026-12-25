@@ -12,7 +12,7 @@ from core.purge import MAX_PURGE, parse_message_reference, purge_messages
 from core.utils import format_duration, parse_duration, tempnick_self_allowed, can_moderate, removable_roles_for_strip, restore_stripped_roles
 
 
-from core.utils import fit_lines, manager_or_permission
+from core.utils import fit_lines, manager_or_permission, own_record_problem
 
 logger = logging.getLogger("moderation")
 
@@ -383,6 +383,9 @@ class Moderation(commands.Cog):
             await interaction.response.send_message("This only works in a server.", ephemeral=True)
             return
 
+        if (problem := own_record_problem(interaction.user, user.id)):
+            await interaction.response.send_message(problem, ephemeral=True)
+            return
         removed = self.bot.db.clear_warns(interaction.guild.id, user.id)
         await interaction.response.send_message(f"Cleared {removed} warning{'s' if removed != 1 else ''} for {user.mention}.")
         if removed:

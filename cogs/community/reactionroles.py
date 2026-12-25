@@ -171,7 +171,7 @@ class ReactionRoles(commands.Cog):
         # Catch roles the bot can't (or shouldn't) hand out up front, rather
         # than silently doing nothing later when someone reacts. Also refuses
         # roles above the caller's own, as Discord's own UI would.
-        problem = configure_grant_problem(role, interaction.user, interaction.guild.me)
+        problem = configure_grant_problem(role, interaction.user, interaction.guild.me, self.bot.db)
         if problem:
             await interaction.response.send_message(f"Can't use {role.mention}: {problem}", ephemeral=True)
             return
@@ -299,7 +299,7 @@ class ReactionRoles(commands.Cog):
                 return
         if member.bot:
             return
-        if giving and (problem := auto_grant_problem(role, guild.me)):
+        if giving and (problem := auto_grant_problem(role, guild.me, self.bot.db)):
             # The role gained a dangerous permission (or moved) after the
             # binding was created. Removing it is still allowed.
             logger.warning("reaction role %s not given in guild %s: %s", role_id, guild.id, problem)

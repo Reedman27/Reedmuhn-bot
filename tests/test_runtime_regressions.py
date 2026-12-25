@@ -78,11 +78,12 @@ async def test_giveaway_announcement_failure_releases_claim_for_retry():
     conn.execute(
         """CREATE TABLE extras_giveaways (
             guild_id INTEGER, channel_id INTEGER, message_id INTEGER PRIMARY KEY,
-            prize TEXT, winners INTEGER, end_at INTEGER, ended INTEGER
+            prize TEXT, winners INTEGER, end_at INTEGER, ended INTEGER,
+            min_member_days INTEGER NOT NULL DEFAULT 0
         )"""
     )
     conn.execute(
-        "INSERT INTO extras_giveaways VALUES (1, 2, 3, 'Prize', 1, 0, 0)"
+        "INSERT INTO extras_giveaways VALUES (1, 2, 3, 'Prize', 1, 0, 0, 0)"
     )
     conn.commit()
 

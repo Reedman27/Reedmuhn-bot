@@ -22,6 +22,7 @@ SOFTWARE.
 """
 
 import aiohttp
+import asyncio
 import random
 import re
 import hmac
@@ -210,7 +211,8 @@ class Genius(LyricsPlatform):
         self.genius = self.module.Genius(Config().genius_token)
 
     async def get_lyrics(self, title: str, artist: str) -> Optional[dict[str, str]]:
-        song = self.genius.search_song(title=title, artist=artist)
+        # lyricsgenius is blocking; on the event loop it froze the whole bot.
+        song = await asyncio.to_thread(self.genius.search_song, title=title, artist=artist)
         if not song:
             return None
         
@@ -222,7 +224,7 @@ class Lyrist(LyricsPlatform):
 
     async def get_lyrics(self, title: str, artist: str) -> Optional[dict[str, str]]:
         try:
-            request_url = self.base_url + title + "/" + artist
+            request_url = self.base_url + quote(title, safe="") + "/" + quote(artist, safe="")
             async with aiohttp.ClientSession() as session:
                 resp = await session.get(url=request_url, headers={'User-Agent': random.choice(userAgents)})
                 if resp.status != 200:

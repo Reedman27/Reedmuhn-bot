@@ -2,7 +2,7 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-from core.utils import manager_or_permission
+from core.utils import manager_or_permission, on_cooldown
 
 class SuggestionView(discord.ui.View):
     def __init__(self):
@@ -36,8 +36,11 @@ class SuggestionView(discord.ui.View):
         embed=interaction.message.embeds[0] if interaction.message.embeds else discord.Embed(description=content)
         embed.set_field_at(0,name="Status",value=status.title(),inline=True) if embed.fields else embed.add_field(name="Status",value=status.title(),inline=True)
         embed.color=discord.Color.green() if status=="approved" else discord.Color.red()
-        for child in self.children: child.disabled=True
-        await interaction.response.edit_message(embed=embed,view=self)
+        # A separate copy: this view answers every suggestion's buttons, so it
+        # must not be disabled itself.
+        done=SuggestionView()
+        for child in done.children: child.disabled=True
+        await interaction.response.edit_message(embed=embed,view=done)
 
 class Suggestions(commands.Cog, name="Suggestions"):
     def __init__(self,bot): self.bot=bot
@@ -58,6 +61,7 @@ class Suggestions(commands.Cog, name="Suggestions"):
         channel=interaction.guild.get_channel(channel_id)
         if channel is None:
             await interaction.response.send_message("The suggestion channel no longer exists. Ask a moderator to reconfigure it.",ephemeral=True); return
+        if await on_cooldown(self.bot,interaction,"suggestion",60): return
         await interaction.response.defer(ephemeral=True)
         embed=discord.Embed(title="💡 New Suggestion",description=idea,color=discord.Color.blurple(),timestamp=discord.utils.utcnow())
         embed.set_author(name=interaction.user.display_name,icon_url=interaction.user.display_avatar.url)

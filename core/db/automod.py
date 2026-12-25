@@ -263,11 +263,11 @@ class AutomodMixin:
         row=self.conn.execute("SELECT enabled,required_votes,duration_seconds FROM votekick_config WHERE guild_id=?",(guild_id,)).fetchone()
         if row is None:
             self.conn.execute("INSERT INTO votekick_config(guild_id) VALUES(?)",(guild_id,)); self.conn.commit(); row=(0,5,600)
-        return {"enabled":bool(row[0]),"required_votes":int(row[1]),"duration_seconds":int(row[2])}
+        return {"enabled":bool(row[0]),"required_votes":max(2,int(row[1])),"duration_seconds":int(row[2])}
 
     def set_votekick_config(self,guild_id:int,enabled:bool,required_votes:int|None=None,duration_seconds:int|None=None)->None:
         cfg=self.get_votekick_config(guild_id)
-        rv=cfg["required_votes"] if required_votes is None else max(1,min(int(required_votes),100))
+        rv=cfg["required_votes"] if required_votes is None else max(2,min(int(required_votes),100))
         ds=cfg["duration_seconds"] if duration_seconds is None else max(30,min(int(duration_seconds),86400))
         self.conn.execute("INSERT INTO votekick_config(guild_id,enabled,required_votes,duration_seconds) VALUES(?,?,?,?) ON CONFLICT(guild_id) DO UPDATE SET enabled=excluded.enabled,required_votes=excluded.required_votes,duration_seconds=excluded.duration_seconds",(guild_id,int(enabled),rv,ds)); self.conn.commit()
 

@@ -174,17 +174,45 @@ class DashboardMixin:
         self.conn.commit()
 
     def find_member_id(self, guild_id: int, query: str) -> Optional[int]:
-        """Resolve a pasted user ID, or an exact username/display name, to a cached member ID."""
+        """Resolve a pasted user ID, or an exact username, to a cached member ID.
+
+        Display names are deliberately not matched: anyone can set theirs to
+        an admin's name, and this decides who gets dashboard access."""
         query = query.strip().lstrip("@")
         if not query:
             return None
         if query.isdigit():
             return int(query) if 15 <= len(query) <= 21 else None
         rows = self.conn.execute(
-            "SELECT user_id FROM bot_members WHERE guild_id = ? AND (LOWER(name) = LOWER(?) OR LOWER(display_name) = LOWER(?))",
-            (guild_id, query, query),
+            "SELECT user_id FROM bot_members WHERE guild_id = ? AND LOWER(name) = LOWER(?)",
+            (guild_id, query),
         ).fetchall()
         return int(rows[0][0]) if len(rows) == 1 else None  # ambiguous names resolve to nothing
+
+    # The most rows of each kind one server can have. All servers share one
+    # database and one set of polling loops, so a single server mustn't be able
+    # to fill the disk or slow the feeds down for everyone else.
+    GUILD_LIMITS = {
+        "custom_commands": 200,
+        "server_rules": 100,
+        "extras_feeds": 25,
+        "extras_twitch": 25,
+        "youtube_watches": 25,
+        "config_snapshots": 50,
+    }
+
+    def guild_limit_reached(self, table: str, guild_id: int, **existing) -> bool:
+        """Whether a server is at its limit for ``table``. Pass the row's own
+        key (``trigger="!rules"``) so replacing an existing row still works."""
+        limit = self.GUILD_LIMITS[table]
+        if self.conn.execute(f"SELECT COUNT(*) FROM {table} WHERE guild_id = ?", (guild_id,)).fetchone()[0] < limit:
+            return False
+        if not existing:
+            return True
+        where = " AND ".join(f"{column} = ?" for column in existing)
+        return self.conn.execute(
+            f"SELECT 1 FROM {table} WHERE guild_id = ? AND {where}", (guild_id, *existing.values())
+        ).fetchone() is None
 
     # ---- cached Discord objects (used by the web dashboard) ----
 
@@ -231,7 +259,7 @@ class DashboardMixin:
     # here instead, and the bot's polling loop (see cogs/dashboardtalk.py)
     # picks it up, sends it, and marks it sent.
 
-    def queue_outbound_message(self, guild_id: int, channel_id: int, content: str) -> int:
+    def queue_outbound_message(self, guild_id: int, channel_id: int, content: str, requested_by: int | None = None) -> int:
         content = content.strip()
         if not content:
             raise ValueError("message content cannot be empty")
@@ -240,16 +268,16 @@ class DashboardMixin:
         now = int(time.time())
         cur = self.conn.execute(
             """INSERT INTO outbound_messages
-               (guild_id, channel_id, content, sent, created_at, status, attempts, available_at)
-               VALUES (?, ?, ?, 0, ?, 'queued', 0, ?)""",
-            (guild_id, channel_id, content, now, now),
+               (guild_id, channel_id, content, sent, created_at, status, attempts, available_at, requested_by)
+               VALUES (?, ?, ?, 0, ?, 'queued', 0, ?, ?)""",
+            (guild_id, channel_id, content, now, now, requested_by),
         )
         self.conn.commit()
         return int(cur.lastrowid)
 
     def claim_outbound_messages(
         self, limit: int = 10, lease_seconds: int = 120
-    ) -> list[tuple[int, int, int, str, int]]:
+    ) -> list[tuple[int, int, int, str, int, int | None]]:
         """Atomically claim ready messages so a worker crash/restart cannot
         cause two live polling iterations to send the same row concurrently.
         A stale sending lease is returned to the queue after lease_seconds.
@@ -266,7 +294,7 @@ class DashboardMixin:
                 (now, stale_before),
             )
             rows = self.conn.execute(
-                """SELECT id, guild_id, channel_id, content, attempts
+                """SELECT id, guild_id, channel_id, content, attempts, requested_by
                    FROM outbound_messages
                    WHERE status = 'queued' AND available_at <= ?
                    ORDER BY id LIMIT ?""",
@@ -329,13 +357,14 @@ class DashboardMixin:
         self.conn.commit()
         return status
 
-    def retry_outbound_message(self, message_id: int) -> bool:
+    def retry_outbound_message(self, message_id: int, requested_by: int | None = None) -> bool:
         now = int(time.time())
         cur = self.conn.execute(
             """UPDATE outbound_messages
-               SET status='queued', sent=0, available_at=?, locked_at=NULL, failed_at=NULL, last_error=NULL
+               SET status='queued', sent=0, available_at=?, locked_at=NULL, failed_at=NULL, last_error=NULL,
+                   requested_by=?
                WHERE id=? AND status='failed'""",
-            (now, message_id),
+            (now, requested_by, message_id),
         )
         self.conn.commit()
         return cur.rowcount > 0

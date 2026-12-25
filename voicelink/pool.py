@@ -56,6 +56,7 @@ from .config import Config
 if TYPE_CHECKING:
     from .player import Player
 
+SOURCE_PREFIX_REGEX = re.compile(r"(?:[a-z]{2,3}search|sprec|dzrec|ymrec|vkrec|tdrec|qbrec|jsrec):")
 URL_REGEX = re.compile(
     r"https?://(?:www\.)?.+"
 )
@@ -403,7 +404,9 @@ class Node:
         if not search_type:
             search_type = Config().search_platform
             
-        if not URL_REGEX.match(query) and ':' not in query:
+        # Only known prefixes go to Lavalink as they are. Anything else with a
+        # colon ("Song: Remix") is a search, not a source name.
+        if not URL_REGEX.match(query) and not SOURCE_PREFIX_REGEX.match(query):
             query = f"{search_type}:{query}"
 
         response: dict[str, Any] = await self.send(RequestMethod.GET, f"loadtracks?identifier={quote(query)}")

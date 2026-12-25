@@ -397,6 +397,18 @@ class AutoMod(commands.Cog):
         if before.content != after.content:
             await self._scan(after, edited=True)
 
+    @commands.Cog.listener()
+    async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent):
+        """on_message_edit only fires for messages still in the bot's memory,
+        so editing an old one used to slip a banned word past the filter."""
+        if payload.cached_message is not None or payload.guild_id is None:
+            return
+        # Pins and link previews arrive as edits too; only a real, recent edit
+        # moves the edited time to now.
+        edited_at = payload.message.edited_at
+        if edited_at is not None and (discord.utils.utcnow() - edited_at).total_seconds() < 60:
+            await self._scan(payload.message, edited=True)
+
     async def _scan(self, message: discord.Message, edited: bool = False) -> None:
         if message.author.bot or message.guild is None:
             return

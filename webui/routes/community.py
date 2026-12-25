@@ -225,7 +225,7 @@ async def starboard_page(request: Request, guild_id: int):
 @app.post("/guild/{guild_id}/starboard/save")
 async def starboard_save(request: Request,guild_id:int,channel_id:str=Form(""),threshold:int=Form(5),enabled:str=Form("")):
     if (r := await require_auth(request)): return r
-    cid=int(channel_id) if channel_id else None
+    cid=parse_id(channel_id)
     if cid and not validate_channel(guild_id,cid,("text","news")): cid=None
     threshold=max(1,min(50,threshold))
     db.set_starboard_config(guild_id,cid,threshold,enabled=="on")
@@ -247,7 +247,9 @@ async def suggestions_page(request: Request,guild_id:int):
 @app.post("/guild/{guild_id}/suggestions/config")
 async def suggestions_config(request: Request,guild_id:int,channel_id:str=Form(""),staff_role_id:str=Form(""),enabled:str=Form("")):
     if (r := await require_auth(request)): return r
-    cid=int(channel_id) if channel_id else None; rid=int(staff_role_id) if staff_role_id else None
+    cid=parse_id(channel_id); rid=parse_id(staff_role_id)
+    # @everyone (its ID is the server's) would let every member decide.
+    if rid and (rid==guild_id or not validate_role(guild_id,rid)): rid=None
     if cid and not validate_channel(guild_id,cid,("text","news")): cid=None
     db.set_suggestion_config(guild_id,cid,enabled=="on",rid)
     return RedirectResponse(f"/guild/{guild_id}/suggestions",status_code=303)
@@ -258,7 +260,7 @@ async def suggestions_status(request: Request,guild_id:int,suggestion_id:int=For
     if (r := await require_auth(request)): return r
     if status not in {"pending","approved","denied"}: return RedirectResponse(f"/guild/{guild_id}/suggestions",status_code=303)
     row=db.get_suggestion(suggestion_id)
-    if row and row[1]==guild_id: db.set_suggestion_status(suggestion_id,status,0,reason[:1024])
+    if row and row[1]==guild_id: db.set_suggestion_status(suggestion_id,status,_requester_id(request) or 0,reason[:1024])
     return RedirectResponse(f"/guild/{guild_id}/suggestions",status_code=303)
 
 
@@ -392,7 +394,7 @@ async def queue_add_reaction_role(
         return RedirectResponse(f"/guild/{guild_id}/reactionroles?error=channel", status_code=303)
 
     emoji = emoji.strip()
-    if not emoji:
+    if not emoji or len(emoji) > 100:
         return RedirectResponse(f"/guild/{guild_id}/reactionroles?error=emoji", status_code=303)
 
     # The dashboard has no live Discord connection of its own (it only

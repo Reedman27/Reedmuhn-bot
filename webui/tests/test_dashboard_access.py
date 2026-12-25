@@ -105,9 +105,17 @@ def test_owner_can_grant_and_revoke_and_it_applies_immediately(discord, app_modu
 
 def test_manager_can_grant_by_default(discord, app_module):
     mod = login(app_module, "modA")
-    resp = mod.post(f"/guild/{GUILD_A}/access/add", data={"member": "Random Person", "level": "staff", "_csrf_token": csrf(mod)})
+    resp = mod.post(f"/guild/{GUILD_A}/access/add", data={"member": "random", "level": "staff", "_csrf_token": csrf(mod)})
     assert resp.headers["location"] == f"/guild/{GUILD_A}/access?flash=saved"
     assert app_module.db.get_dashboard_access_level(GUILD_A, RANDOM_ID) == "staff"
+
+
+def test_a_display_name_is_not_enough_to_grant_access(discord, app_module):
+    """Anyone can set their display name to someone else's."""
+    mod = login(app_module, "modA")
+    resp = mod.post(f"/guild/{GUILD_A}/access/add", data={"member": "Random Person", "level": "staff", "_csrf_token": csrf(mod)})
+    assert resp.headers["location"] == f"/guild/{GUILD_A}/access?error=member"
+    assert app_module.db.get_dashboard_access_level(GUILD_A, RANDOM_ID) is None
 
 
 def test_owner_only_mode_locks_out_managers_not_the_owner_or_listed_people(discord, app_module):

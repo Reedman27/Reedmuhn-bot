@@ -97,7 +97,8 @@ def test_deleted_rss_post_does_not_repost_old_ones(db, monkeypatch):
     async def fetch(_url):
         return _rss(*feed)
 
-    async def send(text):
+    async def send(text, **kw):
+        assert kw["allowed_mentions"].everyone is False  # a feed can't ping
         if fail:
             raise discord.HTTPException(SimpleNamespace(status=503, reason="down"), "down")
         sent.append(text)

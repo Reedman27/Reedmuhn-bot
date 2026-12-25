@@ -67,7 +67,9 @@ async def music_save(
     if (r := await require_auth(request)):
         return r
     volume = max(1, min(150, volume))
-    dj_id = int(dj_role_id) if dj_role_id else None
+    dj_id = parse_id(dj_role_id)
+    if dj_id and not validate_role(guild_id, dj_id):
+        dj_id = None
     db.update_music_settings(
         guild_id, volume=volume, dj=dj_id,
         **{"24/7": always_on == "on"}, self_deaf=(self_deaf == "on"),

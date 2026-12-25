@@ -47,7 +47,7 @@ from main import (  # noqa: F401 - names a bare `import *` doesn't re-export
 @app.post("/guild/{guild_id}/moderation/votekick")
 async def save_votekick_config(request: Request, guild_id: int, enabled: str = Form(None), required_votes: int = Form(5), duration_minutes: int = Form(10)):
     if (r := await require_auth(request)): return r
-    if not 1 <= required_votes <= 100 or not 1 <= duration_minutes <= 1440:
+    if not 2 <= required_votes <= 100 or not 1 <= duration_minutes <= 1440:
         return RedirectResponse(f"/guild/{guild_id}/moderation?error=votekick", status_code=303)
     db.set_votekick_config(guild_id, enabled == "on", required_votes, duration_minutes * 60)
     return RedirectResponse(f"/guild/{guild_id}/moderation?flash=saved", status_code=303)
@@ -199,10 +199,24 @@ async def queue_dashboard_purge(
     return RedirectResponse(f"/guild/{guild_id}/moderation?purge=queued", status_code=303)
 
 
+def _own_record_blocked(request: Request, guild_id: int, target_id: Optional[int], tab: str):
+    """A redirect with an error if this person is trying to clear or rewrite
+    their own moderation record, else None. The server owner and
+    Administrators may (they could do it in Discord anyway)."""
+    if target_id is None or getattr(request.state, "is_administrator", False):
+        return None
+    requester = _requester_id(request)
+    if requester is not None and requester != target_id:
+        return None
+    return RedirectResponse(f"/guild/{guild_id}/moderation?tab={tab}&user_id={target_id}&error=ownrecord", status_code=303)
+
+
 @app.post("/guild/{guild_id}/moderation/clear-warns")
 async def clear_warns_route(request: Request, guild_id: int, user_id: int = Form(...)):
     if (r := await require_auth(request)):
         return r
+    if (blocked := _own_record_blocked(request, guild_id, user_id, "warnings")):
+        return blocked
     db.clear_warns(guild_id, user_id)
     return RedirectResponse(f"/guild/{guild_id}/moderation?tab=warnings&user_id={user_id}", status_code=303)
 
@@ -211,7 +225,7 @@ async def clear_warns_route(request: Request, guild_id: int, user_id: int = Form
 async def add_warn_route(request: Request, guild_id: int, user_id: int = Form(...), reason: str = Form(...)):
     if (r := await require_auth(request)):
         return r
-    reason = reason.strip() or "No reason given"
+    reason = reason.strip()[:500] or "No reason given"
     # The signed-in user's Discord ID is recorded as the moderator. 0 still
     # means "dashboard, unknown person" (the development password login, or
     # warnings recorded before this was attributed).
@@ -226,6 +240,8 @@ async def add_warn_route(request: Request, guild_id: int, user_id: int = Form(..
 async def remove_warn_route(request: Request, guild_id: int, warn_id: int = Form(...), user_id: int = Form(...)):
     if (r := await require_auth(request)):
         return r
+    if (blocked := _own_record_blocked(request, guild_id, db.get_warn_user_id(guild_id, warn_id), "warnings")):
+        return blocked
     db.remove_warn(guild_id, warn_id)
     return RedirectResponse(f"/guild/{guild_id}/moderation?tab=warnings&user_id={user_id}", status_code=303)
 
@@ -243,6 +259,8 @@ async def set_warn_notes_route(request: Request, guild_id: int, warn_id: int = F
 async def edit_case_route(request: Request, guild_id: int, case_number: int = Form(...), user_id: int = Form(...), reason: str = Form(...)):
     if (r := await require_auth(request)):
         return r
+    if (blocked := _own_record_blocked(request, guild_id, db.get_case_user_id(guild_id, case_number), "cases")):
+        return blocked
     db.edit_case_reason(guild_id, case_number, reason.strip()[:500])
     return RedirectResponse(f"/guild/{guild_id}/moderation?tab=cases&user_id={user_id}", status_code=303)
 
@@ -251,6 +269,8 @@ async def edit_case_route(request: Request, guild_id: int, case_number: int = Fo
 async def void_case_route(request: Request, guild_id: int, case_number: int = Form(...), user_id: int = Form(...)):
     if (r := await require_auth(request)):
         return r
+    if (blocked := _own_record_blocked(request, guild_id, db.get_case_user_id(guild_id, case_number), "cases")):
+        return blocked
     db.void_case(guild_id, case_number, True)
     return RedirectResponse(f"/guild/{guild_id}/moderation?tab=cases&user_id={user_id}", status_code=303)
 
@@ -431,9 +451,8 @@ async def antinuke_save(request: Request, guild_id: int):
 
     Turning protection off, and changing who it ignores (exempt members and
     moderator roles), is reserved for the server owner: Anti-Nuke exists to
-    stop a compromised staff account, so staff can't switch it off. Everything
-    else (thresholds, punishment, logging) can be changed by anyone with full
-    dashboard access.
+    stop a compromised staff account, so staff can't switch it off. While it
+    is on, other people with full dashboard access can only make it stricter.
     """
     if (r := await require_auth(request)):
         return r
@@ -447,22 +466,36 @@ async def antinuke_save(request: Request, guild_id: int):
         db.set_antinuke_enabled(guild_id, enabled)
     elif cfg["enabled"]:
         notes.append("owner_disable")
-    db.set_antinuke_auto_recovery(guild_id, form.get("auto_recovery") == "on")
+    # While protection is on, everyone but the owner can only make it stricter:
+    # unticking what it watches or raising a limit to 100 is as good as
+    # switching it off.
+    locked = cfg["enabled"] and not owner
+    loosened = False
+    recovery = form.get("auto_recovery") == "on"
+    if locked and cfg["auto_recovery"] and not recovery:
+        recovery, loosened = True, True
 
     punishment = str(form.get("punishment", "")).upper()
     if punishment not in ANTINUKE_PUNISHMENTS:
         return RedirectResponse(f"/guild/{guild_id}/antinuke?error=punishment", status_code=303)
-    db.set_antinuke_punishment(guild_id, punishment)
-
-    db.set_antinuke_threshold(
-        guild_id,
-        _int_field(form.get("threshold"), cfg["threshold"], 1, 50),
-        _int_field(form.get("window_seconds"), cfg["window_seconds"], 1, 3600),
-    )
-    db.set_antinuke_member_action_threshold(
-        guild_id, _int_field(form.get("member_action_threshold"), cfg["member_action_threshold"], 1, 100),
-    )
+    if locked and punishment not in (cfg["default_punishment"], "BAN"):
+        punishment, loosened = cfg["default_punishment"], True
+    threshold = _int_field(form.get("threshold"), cfg["threshold"], 1, 50)
+    window = _int_field(form.get("window_seconds"), cfg["window_seconds"], 1, 3600)
+    member_threshold = _int_field(form.get("member_action_threshold"), cfg["member_action_threshold"], 1, 100)
     watched = [a for a in ANTINUKE_ACTIONS if form.get(f"watch_{a}") == "on"]
+    if locked:
+        kept = [a for a in ANTINUKE_ACTIONS if a in watched or a in cfg["watched_actions"]]
+        strict = (min(threshold, cfg["threshold"]), max(window, cfg["window_seconds"]),
+                  min(member_threshold, cfg["member_action_threshold"]), kept)
+        loosened = loosened or strict != (threshold, window, member_threshold, watched)
+        threshold, window, member_threshold, watched = strict
+    if loosened:
+        notes.append("owner_loosen")
+    db.set_antinuke_auto_recovery(guild_id, recovery)
+    db.set_antinuke_punishment(guild_id, punishment)
+    db.set_antinuke_threshold(guild_id, threshold, window)
+    db.set_antinuke_member_action_threshold(guild_id, member_threshold)
     db.set_antinuke_watched_actions(guild_id, watched)
 
     raw_channel = str(form.get("log_channel_id", "")).strip()
@@ -1000,6 +1033,8 @@ async def add_rule_route(request: Request, guild_id: int, text: str = Form(...))
     text = text.strip()
     if not text or len(text) > 500:
         return RedirectResponse(f"/guild/{guild_id}/rules?error=invalid", status_code=303)
+    if db.guild_limit_reached("server_rules", guild_id):
+        return RedirectResponse(f"/guild/{guild_id}/rules?error=limit", status_code=303)
     db.add_rule(guild_id, text)
     return RedirectResponse(f"/guild/{guild_id}/rules?flash=saved", status_code=303)
 
@@ -1057,7 +1092,7 @@ async def set_report_status_route(request: Request, guild_id: int, report_id: in
 async def dismiss_report_route(request: Request, guild_id: int, report_id: int = Form(...), note: str = Form("")):
     if (r := await require_auth(request)):
         return r
-    db.close_report(guild_id, report_id, "dismissed", 0, note.strip()[:500] or None)
+    db.close_report(guild_id, report_id, "dismissed", _requester_id(request) or 0, note.strip()[:500] or None)
     return RedirectResponse(f"/guild/{guild_id}/reports?flash=saved", status_code=303)
 
 
@@ -1087,7 +1122,7 @@ async def resolve_report_route(
         # timeout/kick/ban/tempban) onto dashboard_mod_actions - wake the bot
         # the same way add_warn_route does, so it isn't left to the next poll.
         await _wake("mod_action")
-    db.close_report(guild_id, report_id, "resolved", 0, note or None, linked_warn_id)
+    db.close_report(guild_id, report_id, "resolved", _requester_id(request) or 0, note or None, linked_warn_id)
     return RedirectResponse(f"/guild/{guild_id}/reports?flash=saved", status_code=303)
 
 
@@ -1133,10 +1168,15 @@ async def moderationqueue_decide_route(request: Request, guild_id: int, review_i
     review = db.get_automod_review(guild_id, review_id)
     if review is None or review["status"] != "pending":
         return RedirectResponse(f"/guild/{guild_id}/moderationqueue?error=notfound", status_code=303)
+    requester = _requester_id(request)
+    if requester is None:
+        return RedirectResponse(f"/guild/{guild_id}/moderationqueue?error=signin", status_code=303)
+    if requester == review["user_id"] and not getattr(request.state, "is_administrator", False):
+        return RedirectResponse(f"/guild/{guild_id}/moderationqueue?error=ownrecord", status_code=303)
     # resolved_by is the signed-in user (0 = development password login).
     # For "confirm" the bot checks they outrank the member (core/requester.py).
     if decision == "dismiss":
-        db.queue_automod_decision(guild_id, review_id, "dismiss", _requester_id(request) or 0)
+        db.queue_automod_decision(guild_id, review_id, "dismiss", requester)
         await _wake("automod")
         return RedirectResponse(f"/guild/{guild_id}/moderationqueue?dismissqueued={review_id}", status_code=303)
     # Confirming needs to actually apply the escalation ladder, which needs
@@ -1144,7 +1184,7 @@ async def moderationqueue_decide_route(request: Request, guild_id: int, review_i
     # it's queued and the bot's poller applies it (see automod.py's
     # _poll_queue_decisions), same bridge pattern as every other
     # WebUI->Discord action.
-    db.queue_automod_decision(guild_id, review_id, "confirm", _requester_id(request) or 0)
+    db.queue_automod_decision(guild_id, review_id, "confirm", requester)
     await _wake("automod")
     return RedirectResponse(f"/guild/{guild_id}/moderationqueue?confirmqueued={review_id}", status_code=303)
 

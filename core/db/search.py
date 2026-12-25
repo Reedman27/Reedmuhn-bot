@@ -138,6 +138,12 @@ class SearchMixin:
             params.append(event_type)
         return self.conn.execute(query, params).fetchone()[0]
 
+    def get_case_user_id(self, guild_id: int, case_number: int) -> Optional[int]:
+        row = self.conn.execute(
+            "SELECT user_id FROM member_history WHERE guild_id = ? AND case_number = ?", (guild_id, case_number)
+        ).fetchone()
+        return row[0] if row else None
+
     def edit_case_reason(self, guild_id: int, case_number: int, new_reason: str) -> bool:
         cur = self.conn.execute(
             "UPDATE member_history SET reason = ? WHERE guild_id = ? AND case_number = ?",

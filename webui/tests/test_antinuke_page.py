@@ -37,12 +37,19 @@ def test_a_manager_cannot_turn_it_off_or_exempt_themselves(discord, app_module):
     manager = login(app_module, "modA")
     resp = _save(manager, threshold="5", whitelist_add="9002")  # no "enabled": tries to switch it off
     location = resp.headers["location"]
-    assert "note=owner_disable" in location and "note=owner_exempt" in location
+    assert "note=owner_disable" in location and "note=owner_exempt" in location and "note=owner_loosen" in location
     cfg = app_module.db.get_antinuke_config(GUILD_A)
-    assert cfg["enabled"] is True and cfg["threshold"] == 5
+    assert cfg["enabled"] is True and cfg["threshold"] == 3  # raising it would weaken it
     assert app_module.db.list_antinuke_whitelist(GUILD_A) == []
     page = manager.get(f"/guild/{GUILD_A}/antinuke?saved=1&note=owner_disable")
     assert "only the server owner can turn it off" in page.text
+
+
+def test_a_manager_can_make_it_stricter(discord, app_module):
+    _reset(app_module)
+    app_module.db.set_antinuke_enabled(GUILD_A, True)
+    _save(login(app_module, "modA"), enabled="on", threshold="2")
+    assert app_module.db.get_antinuke_config(GUILD_A)["threshold"] == 2
 
 
 def test_the_owner_can_turn_it_off_and_manage_exemptions(discord, app_module):

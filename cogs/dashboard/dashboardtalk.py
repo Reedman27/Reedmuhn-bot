@@ -11,6 +11,8 @@ import logging
 import discord
 from discord.ext import commands, tasks
 
+from core.requester import check_requester
+
 logger = logging.getLogger("dashboardtalk")
 
 POLL_INTERVAL_SECONDS = 2
@@ -67,6 +69,18 @@ class DashboardTalk(commands.Cog):
 
         return channel, None
 
+    async def _requester_problem(self, channel, requested_by) -> str | None:
+        """Dashboard access isn't a pass to speak in channels someone can't use
+        in Discord: whoever wrote the message must be able to see the channel
+        and send messages in it themselves."""
+        member, error = await check_requester(self.bot.db, channel.guild, requested_by, None)
+        if error or member is None:  # refused, or the development password login
+            return error
+        perms = channel.permissions_for(member)
+        if not (perms.view_channel and perms.send_messages):
+            return "Not sent: you can't send messages in that channel in Discord."
+        return None
+
     @staticmethod
     def _is_transient_http_error(error: discord.HTTPException) -> bool:
         status = getattr(error, "status", None)
@@ -84,8 +98,17 @@ class DashboardTalk(commands.Cog):
             logger.exception("dashboard talk: failed to claim outbound messages")
             return
 
-        for message_id, guild_id, channel_id, content, _attempts in messages:
+        for message_id, guild_id, channel_id, content, _attempts, requested_by in messages:
             channel, lookup_error = await self._get_channel(guild_id, channel_id)
+            if channel is not None:
+                try:
+                    lookup_error = await self._requester_problem(channel, requested_by)
+                except discord.HTTPException as exc:
+                    # Couldn't check who asked, so don't send it yet.
+                    self.bot.db.mark_outbound_message_failed(message_id, f"Discord error: {exc}", retry=True)
+                    continue
+                if lookup_error:
+                    channel = None
             if channel is None:
                 status = self.bot.db.mark_outbound_message_failed(
                     message_id, lookup_error or "Unable to resolve channel", retry=False

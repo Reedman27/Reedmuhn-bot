@@ -51,6 +51,9 @@ class Rules(commands.Cog):
         if len(text) > 500:
             await interaction.response.send_message("Keep a rule under 500 characters.", ephemeral=True)
             return
+        if self.bot.db.guild_limit_reached("server_rules", interaction.guild.id):
+            await interaction.response.send_message("This server already has the maximum number of rules. Remove one first.", ephemeral=True)
+            return
         self.bot.db.add_rule(interaction.guild.id, text)
         count = len(self.bot.db.list_rules(interaction.guild.id))
         await interaction.response.send_message(f"Added as rule #{count}.")

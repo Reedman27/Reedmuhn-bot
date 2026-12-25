@@ -7,6 +7,11 @@ services:
     build: .
     container_name: mybot
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    # Only for the start: fix the data folder's owner, then switch to appuser.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     environment:
       - DISCORD_TOKEN=${DISCORD_TOKEN:?DISCORD_TOKEN_required_in_.env}
       - DB_PATH=/app/data/bot.db
@@ -56,6 +61,8 @@ services:
     image: docker.io/library/redis:7-alpine
     container_name: mybot-redis
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     # Cooldowns/rate-limits/automod counters only - nothing here is data you
     # need to keep forever (that's SQLite's job), but AOF persistence means a
     # restart doesn't reset everyone's cooldowns/rate limits for no reason.
@@ -81,6 +88,8 @@ services:
     # when developing the lavalink branch.
     container_name: mybot-lavalink
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       # The Lavalink container refuses to start if this is empty (see lavalink/entrypoint.sh).
       - LAVALINK_SERVER_PASSWORD=${LAVALINK_PASSWORD:-}
@@ -114,6 +123,11 @@ services:
       dockerfile: webui/Dockerfile
     container_name: mybot-webui
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    # Only for the start: fix the data folder's owner, then switch to appuser.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     environment:
       - DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID:?DISCORD_CLIENT_ID_required_in_.env}
       - DISCORD_CLIENT_SECRET=${DISCORD_CLIENT_SECRET:?DISCORD_CLIENT_SECRET_required_in_.env}

@@ -103,7 +103,7 @@ class Extras(commands.Cog):
                     role_id, level, member.guild.id,
                 )
                 continue
-            if (problem := utils.reward_role_problem(role)):
+            if (problem := utils.reward_role_problem(role, self.db)):
                 logger.warning("level reward: role %s not given in guild %s: %s", role_id, member.guild.id, problem)
                 continue
             if role not in member.roles:
@@ -349,8 +349,10 @@ class Extras(commands.Cog):
 
     @extras.command(name="giveaway", description="Start a giveaway")
     @app_commands.checks.has_permissions(manage_guild=True)
-    @app_commands.describe(duration_minutes="How long it runs", winners="Number of winners", prize="Prize text")
-    async def giveaway(self, interaction: discord.Interaction, duration_minutes: app_commands.Range[int, 1, 10080], winners: app_commands.Range[int, 1, 20], prize: app_commands.Range[str, 1, 200]):
+    @app_commands.describe(duration_minutes="How long it runs", winners="Number of winners", prize="Prize text",
+                           min_member_days="Only people in the server at least this many days can win (0 = anyone)")
+    async def giveaway(self, interaction: discord.Interaction, duration_minutes: app_commands.Range[int, 1, 10080], winners: app_commands.Range[int, 1, 20], prize: app_commands.Range[str, 1, 200],
+                       min_member_days: app_commands.Range[int, 0, 365] = 0):
         channel = interaction.channel
         problem = utils.missing_channel_permissions(
             channel, interaction.guild.me, "send_messages", "embed_links", "add_reactions", "read_message_history")
@@ -358,15 +360,16 @@ class Extras(commands.Cog):
             return await interaction.response.send_message(problem, ephemeral=True)
         await interaction.response.defer(ephemeral=True)
         end_at = int(time.time()) + duration_minutes * 60
-        embed = discord.Embed(title="🎉 Giveaway!", description=f"**{prize}**\nReact with 🎉 to enter.\nEnds <t:{end_at}:R>")
+        embed = discord.Embed(title="🎉 Giveaway!", description=f"**{prize}**\nReact with 🎉 to enter.\nEnds <t:{end_at}:R>"
+                              + (f"\nOpen to people who've been here at least {min_member_days} day(s)." if min_member_days else ""))
         try:
             msg = await channel.send(embed=embed)
             await msg.add_reaction("🎉")
         except discord.HTTPException as exc:
             return await interaction.followup.send(f"Discord wouldn't let me start the giveaway: {exc}", ephemeral=True)
         self.db.conn.execute(
-            "INSERT INTO extras_giveaways(guild_id,channel_id,message_id,prize,winners,end_at,ended) VALUES(?,?,?,?,?,?,0)",
-            (interaction.guild_id, channel.id, msg.id, prize, winners, end_at),
+            "INSERT INTO extras_giveaways(guild_id,channel_id,message_id,prize,winners,end_at,ended,min_member_days) VALUES(?,?,?,?,?,?,0,?)",
+            (interaction.guild_id, channel.id, msg.id, prize, winners, end_at, min_member_days),
         )
         self.db.conn.commit()
         await interaction.followup.send(f"Giveaway started: {msg.jump_url}", ephemeral=True)
@@ -398,6 +401,16 @@ class Extras(commands.Cog):
             return
         await interaction.followup.send("Giveaway ended." if ok else "Giveaway not found or already ended.", ephemeral=True)
 
+    @staticmethod
+    def _can_win(member, min_member_days: int) -> bool:
+        """min_member_days keeps freshly made alt accounts from winning."""
+        if member is None:
+            return False
+        if not min_member_days:
+            return True
+        joined = member.joined_at
+        return joined is not None and joined.timestamp() <= time.time() - min_member_days * 86400
+
     async def _end_giveaway(self, message_id):
         # Claim the giveaway atomically before doing any Discord work. The
         # slash command and the minute loop can both reach this function at the
@@ -411,7 +424,7 @@ class Extras(commands.Cog):
         if claimed.rowcount == 0:
             return False  # already ended, or being ended by the other caller
         row = self.db.conn.execute(
-            "SELECT guild_id,channel_id,message_id,prize,winners FROM extras_giveaways WHERE message_id=?",
+            "SELECT guild_id,channel_id,message_id,prize,winners,min_member_days FROM extras_giveaways WHERE message_id=?",
             (message_id,),
         ).fetchone()
         if not row:
@@ -447,7 +460,8 @@ class Extras(commands.Cog):
         if reaction:
             try:
                 # Someone who has left the server can't claim a prize.
-                users = [u async for u in reaction.users() if not u.bot and guild.get_member(u.id) is not None]
+                users = [u async for u in reaction.users()
+                         if not u.bot and self._can_win(guild.get_member(u.id), row[5])]
             except Exception:
                 unclaim()
                 raise
@@ -588,7 +602,8 @@ class Extras(commands.Cog):
                                 # channel is a failed delivery, so don't record
                                 # the stream as announced - retry next poll.
                                 continue
-                            await channel.send(f"🟣 **{username}** is live on Twitch: {d.get('title','')}")
+                            await channel.send(f"🟣 **{username}** is live on Twitch: {d.get('title','')}"[:2000],
+                                               allowed_mentions=discord.AllowedMentions.none())
                         self.db.conn.execute("UPDATE extras_twitch SET last_live=? WHERE guild_id=? AND username=?", (int(live), gid, username))
                         self.db.conn.commit()
                     except Exception:
@@ -654,7 +669,10 @@ class Extras(commands.Cog):
                     title = entry.get("title", "New post")
                     link = entry.get("link", "")
                     try:
-                        await channel.send(f"📰 **{title}**\n{link}" if link else f"📰 **{title}**")
+                        # Titles come from the feed: cut to fit (Discord would
+                        # refuse a long one forever) and never let them ping.
+                        text = f"📰 **{str(title)[:300]}**" + (f"\n{link}" if link else "")
+                        await channel.send(text[:2000], allowed_mentions=discord.AllowedMentions.none())
                     except discord.HTTPException as exc:
                         logger.warning("feed %s: couldn't post entry in guild %s: %s", url, gid, exc)
                         break
