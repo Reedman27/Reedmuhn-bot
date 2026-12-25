@@ -15,6 +15,19 @@ Security and privacy
   searched every indexed channel for anyone who asked. It now only uses
   channels that everyone who can see the answer can read. Deleted messages and
   channels leave the index, and edits are followed.
+- **A private-network guard could be bypassed.** An AI or RSS address written
+  with look-alike digits (`１２７.０.０.１`) reached the bot's own network. The
+  address is now checked as it's really used, and again when connecting.
+- **Emergency buttons check who clicked**, like other moderation buttons.
+  Locking channels needs Manage Channels, revoking invites Manage Server, and
+  mass timeout Timeout Members; it skips anyone ranked at or above you.
+- **Only people who can edit Dashboard Access can choose Bot Manager roles**
+  or bring removed ones back with a snapshot. Anyone with Full access could use
+  that to get past the moderation permission checks.
+- **Music no longer opens direct links by default.** Any member could make
+  Lavalink open private network addresses. Radio streams and `.mp3` links need
+  `MUSIC_ALLOW_DIRECT_LINKS=true`; YouTube, SoundCloud and so on don't.
+- Huge modmail files or AI replies can't fill the bot's memory any more.
 - **"Unban now" on the dashboard checks permissions** like the other
   moderation buttons: whoever clicks it needs Ban Members in Discord.
 - **A saved AI key is only sent to the address it was saved for.** Changing the

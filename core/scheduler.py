@@ -17,6 +17,7 @@ from core.roles import auto_grant_problem, configure_grant_problem
 
 from cogs.community.reactionroles import parse_menu_pairs, resolve_emoji_key
 from cogs.notifications.youtube import resolve_youtube_channel
+from core.safe_feed import public_connector
 from core.utils import restore_stripped_roles
 
 logger = logging.getLogger("scheduler")
@@ -419,7 +420,7 @@ async def _handle_add_youtube_watch(bot: discord.Client, db, guild_id: int, data
     if cog is None:
         raise JobRefused("YouTube notifications aren't loaded on the bot right now.")
     if cog.session is None:
-        cog.session = aiohttp.ClientSession()
+        cog.session = aiohttp.ClientSession(connector=public_connector())
 
     resolved = await resolve_youtube_channel(cog.session, data["channel"])
     if resolved is None:

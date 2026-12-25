@@ -84,6 +84,8 @@ services:
     environment:
       # The Lavalink container refuses to start if this is empty (see lavalink/entrypoint.sh).
       - LAVALINK_SERVER_PASSWORD=${LAVALINK_PASSWORD:-}
+      # Overrides sources.http in lavalink/application.yml (see CONFIGURATION.md).
+      - LAVALINK_SERVER_SOURCES_HTTP=${MUSIC_ALLOW_DIRECT_LINKS:-false}
       # Lavalink itself is a Java process - give it real headroom (default
       # is 25% of container memory / 1GB, whichever is lower).
       - _JAVA_OPTIONS=-Xmx1G

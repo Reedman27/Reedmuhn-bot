@@ -55,8 +55,8 @@ def test_lock_and_unlock_channel_are_queued(authed_client, app_module):
     r = _post(authed_client, "/unlock-channel", channel_id="7001")
     assert "queued=unlock_channel" in r.headers["location"]
     assert _queued(app_module) == [
-        ("lock_channel", {"channel_id": 7001, "started_by": 0}),
-        ("unlock_channel", {"channel_id": 7001}),
+        ("lock_channel", {"channel_id": 7001, "started_by": 0, "requested_by": 0}),
+        ("unlock_channel", {"channel_id": 7001, "requested_by": 0}),
     ]
 
 

@@ -30,7 +30,10 @@ lavalink:
       soundcloud: true
       twitch: true
       vimeo: true
-      http: true
+      # Direct links to any web address. Off because every member can use /music
+      # play, and this would let them make Lavalink open addresses on your private
+      # network. MUSIC_ALLOW_DIRECT_LINKS=true in .env turns it on.
+      http: false
       local: false
     bufferDurationMs: 400
     frameBufferDurationMs: 5000

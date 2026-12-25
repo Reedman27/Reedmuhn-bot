@@ -468,7 +468,12 @@ async def restore_snapshot_route(request: Request, guild_id: int, snapshot_id: i
     snapshot = db.get_config_snapshot(guild_id, snapshot_id)
     if snapshot is None:
         return RedirectResponse(f"/guild/{guild_id}/snapshots?error=notfound", status_code=303)
-    db.restore_config_snapshot_data(guild_id, snapshot["data"])
+    data = snapshot["data"]
+    if not getattr(request.state, "can_grant_access", False):
+        # An old snapshot can hold a Bot Manager role that was since removed;
+        # bringing it back is only for those who may choose Bot Managers.
+        data = {**data, "bot_manager_roles": db.list_bot_manager_roles(guild_id)}
+    db.restore_config_snapshot_data(guild_id, data)
     return RedirectResponse(f"/guild/{guild_id}/snapshots?restored={snapshot_id}", status_code=303)
 
 

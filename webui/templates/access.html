@@ -16,7 +16,7 @@
 
 <section class="card">
   <h2>People with access</h2>
-  <p class="hint"><strong>Full</strong> sees and changes everything except this page. <strong>Staff</strong> gets a trimmed menu: {{ staff_pages|join(', ') }}. Staff can act on cases, warnings, reports, tickets and the moderation queue, but can't change settings.</p>
+  <p class="hint"><strong>Full</strong> sees and changes everything except this page and the Bot Manager roles. Moderation and emergency actions also need the matching permission in Discord. <strong>Staff</strong> gets a trimmed menu: {{ staff_pages|join(', ') }}. Staff can act on cases, warnings, reports, tickets and the moderation queue, but can't change settings.</p>
   {% if people %}
   <table><thead><tr><th>Person</th><th>Level</th><th>Added by</th><th>Added</th><th></th></tr></thead><tbody>
     {% for person in people %}

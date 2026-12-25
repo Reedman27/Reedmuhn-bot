@@ -61,11 +61,10 @@ def load_or_create_secret_key() -> str:
     if secret_path.exists():
         return secret_path.read_text().strip()
     key = secrets.token_hex(32)
-    secret_path.write_text(key)
-    try:
-        secret_path.chmod(0o600)
-    except OSError:
-        pass
+    # Private from the start: creating it first and restricting it after leaves
+    # a moment where others on the machine could read it.
+    with open(os.open(secret_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
+        handle.write(key)
     return key
 
 

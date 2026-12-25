@@ -1193,9 +1193,7 @@ async def emergency_lockdown_route(request: Request, guild_id: int, confirm_text
         return r
     if not _check_confirm_phrase("lockdown", confirm_text):
         return RedirectResponse(f"/guild/{guild_id}/emergency?error=confirm", status_code=303)
-    # actor 0: no per-admin dashboard login to attribute this to, same
-    # sentinel used by every other dashboard-issued action in this codebase.
-    db.queue_emergency_request(guild_id, "lockdown", {"started_by": _requester_id(request) or 0})
+    db.queue_emergency_request(guild_id, "lockdown", {"started_by": _requester_id(request) or 0, "requested_by": _requester_id(request)})
     await _wake("emergency")
     return RedirectResponse(f"/guild/{guild_id}/emergency?queued=lockdown", status_code=303)
 
@@ -1206,7 +1204,7 @@ async def emergency_unlock_route(request: Request, guild_id: int, confirm_text: 
         return r
     if not _check_confirm_phrase("unlock", confirm_text):
         return RedirectResponse(f"/guild/{guild_id}/emergency?error=confirm", status_code=303)
-    db.queue_emergency_request(guild_id, "unlock", {})
+    db.queue_emergency_request(guild_id, "unlock", {"requested_by": _requester_id(request)})
     await _wake("emergency")
     return RedirectResponse(f"/guild/{guild_id}/emergency?queued=unlock", status_code=303)
 
@@ -1217,7 +1215,7 @@ async def emergency_lock_channel_route(request: Request, guild_id: int, channel_
         return r
     if not validate_channel(guild_id, channel_id, ("text", "news")):
         return RedirectResponse(f"/guild/{guild_id}/emergency?error=channel", status_code=303)
-    db.queue_emergency_request(guild_id, "lock_channel", {"channel_id": channel_id, "started_by": _requester_id(request) or 0})
+    db.queue_emergency_request(guild_id, "lock_channel", {"channel_id": channel_id, "started_by": _requester_id(request) or 0, "requested_by": _requester_id(request)})
     await _wake("emergency")
     return RedirectResponse(f"/guild/{guild_id}/emergency?queued=lock_channel", status_code=303)
 
@@ -1233,7 +1231,7 @@ async def emergency_unlock_channel_route(request: Request, guild_id: int, channe
     tracked = state is not None and str(channel_id) in state["channel_overwrites"]
     if not tracked and not validate_channel(guild_id, channel_id, ("text", "news")):
         return RedirectResponse(f"/guild/{guild_id}/emergency?error=channel", status_code=303)
-    db.queue_emergency_request(guild_id, "unlock_channel", {"channel_id": channel_id})
+    db.queue_emergency_request(guild_id, "unlock_channel", {"channel_id": channel_id, "requested_by": _requester_id(request)})
     await _wake("emergency")
     return RedirectResponse(f"/guild/{guild_id}/emergency?queued=unlock_channel", status_code=303)
 
@@ -1244,7 +1242,7 @@ async def emergency_revoke_invites_route(request: Request, guild_id: int, confir
         return r
     if not _check_confirm_phrase("revoke_invites", confirm_text):
         return RedirectResponse(f"/guild/{guild_id}/emergency?error=confirm", status_code=303)
-    db.queue_emergency_request(guild_id, "revoke_invites", {})
+    db.queue_emergency_request(guild_id, "revoke_invites", {"requested_by": _requester_id(request)})
     await _wake("emergency")
     return RedirectResponse(f"/guild/{guild_id}/emergency?queued=revoke_invites", status_code=303)
 
@@ -1262,6 +1260,7 @@ async def emergency_mass_timeout_route(
         return RedirectResponse(f"/guild/{guild_id}/emergency?error=masstimeout", status_code=303)
     db.queue_emergency_request(guild_id, "mass_timeout", {
         "role_id": role_id, "duration_seconds": duration_minutes * 60, "reason": reason.strip()[:500],
+        "requested_by": _requester_id(request),
     })
     await _wake("emergency")
     return RedirectResponse(f"/guild/{guild_id}/emergency?queued=mass_timeout", status_code=303)

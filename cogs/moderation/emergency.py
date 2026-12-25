@@ -34,9 +34,24 @@ from discord.ext import commands, tasks
 import datetime
 import json
 
+from core.requester import check_requester
+from core.utils import can_moderate
+
 logger = logging.getLogger("emergency")
 
 MAX_MASS_TIMEOUT_SECONDS = 28 * 86400  # Discord's own timeout ceiling
+
+
+# What the person who clicked needs in Discord, re-checked before acting like
+# every other dashboard moderation action (core/requester.py).
+EMERGENCY_PERMISSION = {
+    "lockdown": "manage_channels",
+    "unlock": "manage_channels",
+    "lock_channel": "manage_channels",
+    "unlock_channel": "manage_channels",
+    "revoke_invites": "manage_guild",
+    "mass_timeout": "moderate_members",
+}
 
 
 class Emergency(commands.Cog):
@@ -63,6 +78,13 @@ class Emergency(commands.Cog):
                     self.bot.db.complete_emergency_request(request_id, "The bot is no longer in that server.")
                     continue
 
+                if action in EMERGENCY_PERMISSION:
+                    requester, error = await check_requester(
+                        self.bot.db, guild, params.get("requested_by"), EMERGENCY_PERMISSION[action])
+                    if error:
+                        self.bot.db.complete_emergency_request(request_id, error)
+                        continue
+
                 if action == "lockdown":
                     result = await self._lockdown(guild, params.get("started_by", 0))
                 elif action == "unlock":
@@ -75,7 +97,7 @@ class Emergency(commands.Cog):
                     result = await self._revoke_invites(guild)
                 elif action == "mass_timeout":
                     result = await self._mass_timeout(
-                        guild, params.get("role_id"), params.get("duration_seconds"), params.get("reason", "")
+                        guild, params.get("role_id"), params.get("duration_seconds"), params.get("reason", ""), requester
                     )
                 else:
                     self.bot.db.complete_emergency_request(request_id, f"Unknown emergency action {action!r}.")
@@ -248,7 +270,8 @@ class Emergency(commands.Cog):
 
     # ---- mass timeout ----
 
-    async def _mass_timeout(self, guild: discord.Guild, role_id: int | None, duration_seconds: int | None, reason: str) -> dict:
+    async def _mass_timeout(self, guild: discord.Guild, role_id: int | None, duration_seconds: int | None, reason: str,
+                            requester: discord.Member | None = None) -> dict:
         if not role_id:
             return {"error": "No role selected."}
         role = guild.get_role(role_id)
@@ -263,6 +286,10 @@ class Emergency(commands.Cog):
         until = discord.utils.utcnow() + datetime.timedelta(seconds=duration_seconds)
         for member in role.members:
             if member.bot or member.id == guild.owner_id or member.guild_permissions.administrator:
+                skipped += 1
+                continue
+            # requester is None only for the instance operator's own login.
+            if requester is not None and not can_moderate(requester, member):
                 skipped += 1
                 continue
             if me is not None and member.top_role >= me.top_role:

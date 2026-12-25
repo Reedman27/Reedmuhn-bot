@@ -79,6 +79,7 @@ container is started with the `music` profile (see `DEPLOYMENT.md`).
 | `MUSIC_MAX_PLAYLISTS` | `10` | Max saved playlists per user. |
 | `MUSIC_MAX_TRACKS` | `500` | Max tracks per saved playlist. |
 | `MUSIC_INACTIVE_CLEANUP` | `600` | Seconds an idle player waits before leaving voice. |
+| `MUSIC_ALLOW_DIRECT_LINKS` | `false` | Lets `/music play` open a direct link to any audio file or radio stream. Off by default: any member could use it to make Lavalink open addresses on your private network. YouTube, SoundCloud, Bandcamp, Twitch and Vimeo links work either way. |
 | `LAVALINK_IMAGE` | `docker.io/reedman27/reedmuhn-bot:lavalink` | Lavalink image to pull. |
 
 YouTube playback depends on Lavalink's `youtube-source` plugin, configured in

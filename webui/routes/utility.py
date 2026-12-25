@@ -163,6 +163,10 @@ async def permissions_page(request: Request, guild_id: int, tab: str = "access")
 async def add_bot_manager_role(request: Request, guild_id: int, role_id: int = Form(...)):
     if (r := await require_auth(request)):
         return r
+    # Bot Managers pass every permission check, so choosing them is as
+    # sensitive as choosing who gets dashboard access.
+    if not getattr(request.state, "can_grant_access", False):
+        return RedirectResponse(f"/guild/{guild_id}/permissions?error=grant", status_code=303)
     if not validate_role(guild_id, role_id):
         return RedirectResponse(f"/guild/{guild_id}/permissions?error=role", status_code=303)
     db.add_bot_manager_role(guild_id, role_id)
@@ -173,6 +177,8 @@ async def add_bot_manager_role(request: Request, guild_id: int, role_id: int = F
 async def delete_bot_manager_role(request: Request, guild_id: int, role_id: int = Form(...)):
     if (r := await require_auth(request)):
         return r
+    if not getattr(request.state, "can_grant_access", False):
+        return RedirectResponse(f"/guild/{guild_id}/permissions?error=grant", status_code=303)
     db.remove_bot_manager_role(guild_id, role_id)
     return RedirectResponse(f"/guild/{guild_id}/permissions?flash=saved", status_code=303)
 

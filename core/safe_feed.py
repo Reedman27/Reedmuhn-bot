@@ -1,5 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Fetch RSS/Atom feeds without allowing URLs to reach private network targets."""
+"""Outbound requests to addresses other people choose (RSS feeds, a server's AI
+provider) without letting them reach this machine or its private network.
+
+Two layers. ``public_host_problem`` refuses obviously private URLs up front.
+``public_connector`` checks the address actually being connected to, whatever
+the URL looked like, so no spelling of a host can get around it.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -8,9 +14,61 @@ import socket
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
+from yarl import URL
 
 MAX_FEED_BYTES = 2 * 1024 * 1024
 MAX_REDIRECTS = 3
+
+
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_PRIVATE_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
+
+
+def is_public_address(address) -> bool:
+    """Whether an IP is on the public internet. An IPv6 address that only wraps
+    an IPv4 one is judged by the IPv4 address it leads to."""
+    ip = ipaddress.ip_address(address)
+    if ip.version == 6:
+        inner = ip.ipv4_mapped or ip.sixtofour
+        if inner is None and ip in _NAT64:
+            inner = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        if inner is not None:
+            ip = inner
+    return ip.is_global and not ip.is_multicast
+
+
+def normalized_host(url: str) -> str:
+    """The host aiohttp will really connect to. It turns look-alike characters
+    into plain ones, so "http://\uff11\uff12\uff17.0.0.1" means 127.0.0.1: checks
+    must look at this, not at the text as typed. Raises ValueError."""
+    host = (URL(url).host or "").rstrip(".").lower()
+    if not host:
+        raise ValueError("The URL has no host")
+    return host
+
+
+def is_private_host(host: str) -> bool:
+    """For a host from ``normalized_host``. A name can still *resolve* to a
+    private address; ``public_connector`` catches that."""
+    if host == "localhost" or host.endswith(_PRIVATE_SUFFIXES):
+        return True
+    try:
+        return not is_public_address(host)
+    except ValueError:
+        return False
+
+
+def _public_socket(addr_info) -> socket.socket:
+    family, kind, proto, _name, sockaddr = addr_info
+    if not is_public_address(sockaddr[0]):
+        raise OSError("Refused to connect to a non-public address")
+    return socket.socket(family=family, type=kind, proto=proto)
+
+
+def public_connector() -> aiohttp.TCPConnector:
+    """A connector that can only reach public addresses. The resolver isn't
+    asked about literal IPs, so the socket itself is checked as well."""
+    return aiohttp.TCPConnector(resolver=PublicOnlyResolver(), use_dns_cache=False, socket_factory=_public_socket)
 
 
 def validate_feed_url(raw_url: str) -> str:
@@ -33,14 +91,7 @@ def validate_feed_url(raw_url: str) -> str:
     expected_port = 80 if parts.scheme.lower() == "http" else 443
     if port is not None and port != expected_port:
         raise ValueError("Feed URL must use the standard port for its scheme")
-    host = parts.hostname.rstrip(".").lower()
-    if host in {"localhost", "localhost.localdomain"} or host.endswith((".localhost", ".local", ".internal", ".lan")):
-        raise ValueError("Feed host must be publicly reachable")
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        address = None
-    if address is not None and not address.is_global:
+    if is_private_host(normalized_host(value)) or parts.hostname.lower() == "localhost.localdomain":
         raise ValueError("Feed host must be publicly reachable")
     return value
 
@@ -57,8 +108,7 @@ class PublicOnlyResolver(aiohttp.abc.AbstractResolver):
             addresses = []
             seen = set()
             for fam, _type, proto, _canonname, sockaddr in infos:
-                ip = ipaddress.ip_address(sockaddr[0])
-                if not ip.is_global:
+                if not is_public_address(sockaddr[0]):
                     raise OSError("Feed hostname resolved to a non-public address")
                 key = (fam, sockaddr[0])
                 if key in seen:
@@ -69,7 +119,7 @@ class PublicOnlyResolver(aiohttp.abc.AbstractResolver):
             if not addresses:
                 raise OSError("Feed hostname did not resolve to a public address")
             return addresses
-        if not literal.is_global:
+        if not is_public_address(literal):
             raise OSError("Feed host must be publicly reachable")
         fam = socket.AF_INET6 if literal.version == 6 else socket.AF_INET
         return [{"hostname": host, "host": str(literal), "port": port,
@@ -82,10 +132,8 @@ class PublicOnlyResolver(aiohttp.abc.AbstractResolver):
 async def fetch_feed_bytes(raw_url: str) -> bytes:
     """Fetch a bounded feed document with validated, manually followed redirects."""
     url = validate_feed_url(raw_url)
-    resolver = PublicOnlyResolver()
-    connector = aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False)
     timeout = aiohttp.ClientTimeout(total=15, connect=5, sock_read=10)
-    async with aiohttp.ClientSession(connector=connector, timeout=timeout, trust_env=False) as session:
+    async with aiohttp.ClientSession(connector=public_connector(), timeout=timeout, trust_env=False) as session:
         for redirect_count in range(MAX_REDIRECTS + 1):
             url = validate_feed_url(url)
             async with session.get(url, allow_redirects=False, headers={"User-Agent": "ReedMuhnBot-FeedReader/1.0"}) as response:

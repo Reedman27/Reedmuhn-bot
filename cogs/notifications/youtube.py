@@ -205,6 +205,7 @@ def extract_new_videos(feed_text: str, last_video_id, limit: int = MAX_BACKLOG_P
     return newer
 
 
+from core.safe_feed import public_connector
 from core.utils import fit_lines, manager_or_permission, missing_channel_permissions
 
 class YouTube(commands.Cog):
@@ -238,7 +239,7 @@ class YouTube(commands.Cog):
         await interaction.response.defer()  # resolving the channel needs a network round trip
 
         if self.session is None:
-            self.session = aiohttp.ClientSession()
+            self.session = aiohttp.ClientSession(connector=public_connector())
         resolved = await resolve_youtube_channel(self.session, channel)
         if resolved is None:
             await interaction.followup.send(
@@ -287,7 +288,7 @@ class YouTube(commands.Cog):
     @tasks.loop(minutes=CHECK_INTERVAL_MINUTES)
     async def check_feeds(self):
         if self.session is None or self.session.closed:
-            self.session = aiohttp.ClientSession()
+            self.session = aiohttp.ClientSession(connector=public_connector())
 
         # Guarded: an unhandled DB error here would stop this tasks.Loop for
         # the rest of the process and silently end all YouTube alerts.

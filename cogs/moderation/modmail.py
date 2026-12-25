@@ -26,6 +26,8 @@ from core.utils import fit_lines, manager_or_permission
 
 logger = logging.getLogger("modmail")
 
+MAX_RELAY_BYTES = 25 * 1024 * 1024  # all files of one message together
+
 
 def _channel_safe_name(name: str) -> str:
     cleaned = re.sub(r"[^a-z0-9-]", "-", name.lower()).strip("-")
@@ -190,18 +192,32 @@ class Modmail(commands.Cog):
         return channel
 
     async def _relay_to_channel(self, channel: discord.abc.Messageable, message: discord.Message) -> None:
-        files = []
-        for attachment in message.attachments[:10]:
-            try:
-                files.append(await attachment.to_file())
-            except discord.HTTPException:
-                pass
+        files, skipped = await self._collect_files(message, channel.guild.filesize_limit)
         content = message.content or ("*(no text - attachment only)*" if files else "*(empty message)*")
         try:
             await self._send_long(channel, f"**{message.author}:** {content}", files)
+            if skipped:
+                await channel.send(f"⚠️ {skipped} file(s) they sent were too big to pass on.")
+                await message.channel.send(f"⚠️ {skipped} file(s) were too big to pass on to staff.")
         except discord.HTTPException:
             logger.warning("modmail: couldn't relay a DM to channel %s", channel.id, exc_info=True)
             await message.channel.send("⚠️ I couldn't pass that on to staff. If it had a large file, try without it.")
+
+    @staticmethod
+    async def _collect_files(message: discord.Message, per_file: int) -> tuple[list, int]:
+        """(files, how many were left out). Files are held in memory, and anyone
+        can DM the bot ten of up to 500 MB each, so sizes are checked first."""
+        files, skipped, budget = [], 0, MAX_RELAY_BYTES
+        for attachment in message.attachments[:10]:
+            if attachment.size > min(per_file, budget):
+                skipped += 1
+                continue
+            budget -= attachment.size
+            try:
+                files.append(await attachment.to_file())
+            except discord.HTTPException:
+                skipped += 1
+        return files, skipped
 
     @staticmethod
     async def _send_long(target, text: str, files: list) -> None:
@@ -226,12 +242,11 @@ class Modmail(commands.Cog):
         cfg = self.bot.db.get_modmail_config(guild_id)
         sender_label = "Staff" if cfg["anonymous_staff"] else str(message.author)
 
-        files = []
-        for attachment in message.attachments[:10]:
-            try:
-                files.append(await attachment.to_file())
-            except discord.HTTPException:
-                pass
+        files, skipped = await self._collect_files(message, discord.utils.DEFAULT_FILE_SIZE_LIMIT_BYTES)
+        if skipped:
+            await message.channel.send(f"⚠️ {skipped} file(s) were too big to pass on.")
+            if not files and not message.content:
+                return
 
         try:
             await self._send_long(

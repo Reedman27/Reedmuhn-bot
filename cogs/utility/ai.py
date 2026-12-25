@@ -7,7 +7,7 @@ model, and API key in the WebUI. Credentials stay in the same private SQLite
 database as the rest of the self-hosted configuration and are never echoed in
 Discord responses or logs.
 """
-import ipaddress
+import json
 import logging
 import os
 import time
@@ -19,7 +19,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.safe_feed import PublicOnlyResolver
+from core.safe_feed import is_private_host, normalized_host, public_connector
 from core.utils import manager_or_permission, toggleable
 
 logger = logging.getLogger("ai")
@@ -27,7 +27,9 @@ logger = logging.getLogger("ai")
 MAX_PROMPT = 4000
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
-_PRIVATE_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
+# Far more than any answer needs. Whoever runs the AI address picks the size
+# of the reply, and an endless one would fill the bot's memory.
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 
 def private_ai_urls_allowed() -> bool:
@@ -56,16 +58,10 @@ def validate_ai_url(base_url: str, allow_private: bool) -> str:
         raise ValueError("Put the API key in the API key field, not in the base URL.")
     if allow_private:
         return url
-    host = parts.hostname.rstrip(".").lower()
-    if host == "localhost" or host.endswith(_PRIVATE_HOST_SUFFIXES) or "." not in host and ":" not in host:
+    host = normalized_host(url)
+    if is_private_host(host) or "." not in host and ":" not in host:
         raise ValueError(_PRIVATE_URL_MESSAGE)
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return url  # hostname: checked again by PublicOnlyResolver at connect time
-    if not address.is_global:
-        raise ValueError(_PRIVATE_URL_MESSAGE)
-    return url
+    return url  # what it resolves to is checked by public_connector
 
 
 _PRIVATE_URL_MESSAGE = (
@@ -130,6 +126,15 @@ def answerable_channel_ids(guild: discord.Guild, asker: discord.Member, current,
     return allowed
 
 
+async def _read_limited(resp: aiohttp.ClientResponse, limit: int) -> bytes:
+    body = bytearray()
+    async for chunk in resp.content.iter_chunked(65536):
+        body += chunk
+        if len(body) > limit:
+            raise ValueError("The AI provider's response is too large")
+    return bytes(body)
+
+
 class AI(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -138,7 +143,7 @@ class AI(commands.Cog):
         self._indexed_guilds: set[int] = set()
 
     def _make_session(self) -> aiohttp.ClientSession:
-        connector = None if private_ai_urls_allowed() else aiohttp.TCPConnector(resolver=PublicOnlyResolver())
+        connector = None if private_ai_urls_allowed() else public_connector()
         return aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=45),
             headers={"User-Agent": "ReedMuhn-Bot/1.0"},
@@ -377,7 +382,7 @@ class AI(commands.Cog):
                     # too - this is where providers put the actual reason.
                     # Truncated so a very large error page can't spam the log.
                     try:
-                        body = (await resp.text())[:500]
+                        body = (await resp.content.read(2000)).decode("utf-8", "replace")[:500]
                     except Exception:
                         body = "<could not read response body>"
                     logger.warning(
@@ -387,9 +392,9 @@ class AI(commands.Cog):
                     await interaction.followup.send("The AI provider rejected the request. Check the WebUI provider, model, and credentials.")
                     return
                 try:
-                    data = await resp.json(content_type=None)
-                except Exception:
-                    logger.warning("AI provider returned non-JSON data for guild %s", interaction.guild.id)
+                    data = json.loads(await _read_limited(resp, MAX_RESPONSE_BYTES))
+                except (ValueError, RecursionError):
+                    logger.warning("AI provider returned unusable data for guild %s", interaction.guild.id)
                     await interaction.followup.send("The AI provider returned an unexpected response.")
                     return
         except (aiohttp.ClientError, OSError) as exc:  # OSError includes TimeoutError

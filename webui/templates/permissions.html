@@ -31,6 +31,7 @@
 <section class="card">
   <h2>Bot Manager roles</h2>
   <p class="hint">Members with any role below can use the bot's configuration/management commands in Discord even without the command's normal Discord permission. This does <strong>not</strong> open the dashboard - use <a href="/guild/{{ guild_id }}/access">Dashboard Access</a> for that.</p>
+  {% if request.query_params.get("error") == "grant" %}<p class="error">Only the server owner, or someone who can edit Dashboard Access, can change Bot Manager roles.</p>{% endif %}
   {% if bot_manager_roles %}
     <table><thead><tr><th>Role</th><th></th></tr></thead><tbody>
     {% for role_id, role_name in bot_manager_roles %}

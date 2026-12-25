@@ -36,6 +36,7 @@ variables in `.env`:
 | `MUSIC_MAX_PLAYLISTS` | `10` | Max saved playlists per user. |
 | `MUSIC_MAX_TRACKS` | `500` | Max tracks per saved playlist. |
 | `MUSIC_INACTIVE_CLEANUP` | `600` | Seconds of inactivity before leaving voice. |
+| `MUSIC_ALLOW_DIRECT_LINKS` | `false` | Lets `/music play` open a direct link to any audio file or radio stream. Off by default: any member could use it to make Lavalink open addresses on your private network. YouTube, SoundCloud, Bandcamp, Twitch and Vimeo links work either way. |
 
 Full details: [`CONFIGURATION.md`](../CONFIGURATION.md#4-music--lavalink-optional).
 
